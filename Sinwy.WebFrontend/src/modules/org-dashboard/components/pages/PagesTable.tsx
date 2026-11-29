@@ -3,8 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { formatDistanceToNow } from "date-fns";
 import { ExternalLinkIcon } from "lucide-react";
 import {
+	PAGE_STATE_BADGES,
 	PAGE_STATE_LABELS,
-	type PageState,
 	pageState,
 	publicPagePath,
 } from "#/modules/org-dashboard/lib/pages";
@@ -17,9 +17,6 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/shared/components/ui/table";
-
-const STATE_BADGES: Record<PageState, "secondary" | "outline" | "destructive"> =
-	{ live: "secondary", draft: "outline", "not-live": "destructive" };
 
 export function PagesTable({
 	organizationSlug,
@@ -60,7 +57,7 @@ export function PagesTable({
 								/{page.slug}
 							</TableCell>
 							<TableCell>
-								<Badge variant={STATE_BADGES[state]}>
+								<Badge variant={PAGE_STATE_BADGES[state]}>
 									{PAGE_STATE_LABELS[state]}
 								</Badge>
 							</TableCell>
@@ -73,7 +70,7 @@ export function PagesTable({
 								</time>
 							</TableCell>
 							<TableCell className="w-0 text-right">
-								{state === "live" && (
+								{page.live && (
 									<a
 										href={path}
 										target="_blank"

@@ -5,6 +5,7 @@ import { use, useState } from "react";
 import {
 	EDITOR_PAGE_STATE_LABELS,
 	editorPageState,
+	PAGE_STATE_BADGES,
 } from "#/modules/org-dashboard/lib/pages";
 import {
 	AlertDialog,
@@ -36,13 +37,6 @@ export type Publishing = {
 	discard: (data: PageData) => Promise<void>;
 };
 
-const STATE_BADGES = {
-	draft: "outline",
-	live: "secondary",
-	changed: "outline",
-	"not-live": "destructive",
-} as const;
-
 const usePageState = (autosave: Autosave, page: PageDetailDto) => {
 	const unsaved = useAutosaveState(autosave).status !== "saved";
 	return {
@@ -61,10 +55,10 @@ export function PageStateBadge({
 	const { state } = usePageState(autosave, page);
 	const label = EDITOR_PAGE_STATE_LABELS[state];
 	if (state !== "not-live")
-		return <Badge variant={STATE_BADGES[state]}>{label}</Badge>;
+		return <Badge variant={PAGE_STATE_BADGES[state]}>{label}</Badge>;
 	return (
 		<Badge
-			variant={STATE_BADGES[state]}
+			variant={PAGE_STATE_BADGES[state]}
 			title="Over your plan's page limit. See why on the page's details."
 			render={
 				<Link

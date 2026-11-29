@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { pageSlugSchema } from "@sinwy/shared";
-import { editorPageState, slugFromTitle } from "../lib/pages";
+import { editorPageState, pageState, slugFromTitle } from "../lib/pages";
 
 it("derives an address from a title", () => {
 	expect(slugFromTitle("About us")).toBe("about-us");
@@ -33,6 +33,22 @@ it("keeps within the length limit without a trailing hyphen", () => {
 
 it("gives nothing for a title with no letters or digits", () => {
 	expect(slugFromTitle("!!! ???")).toBe("");
+});
+
+it("tells whether a page's draft is live", () => {
+	const page = {
+		status: "published",
+		live: true,
+		hasUnpublishedChanges: false,
+	} as const;
+	expect(
+		pageState({ status: "draft", live: false, hasUnpublishedChanges: false }),
+	).toBe("draft");
+	expect(pageState(page)).toBe("live");
+	expect(pageState({ ...page, hasUnpublishedChanges: true })).toBe("changed");
+	expect(pageState({ ...page, live: false, hasUnpublishedChanges: true })).toBe(
+		"not-live",
+	);
 });
 
 it("tells the editor whether its changes are live", () => {
