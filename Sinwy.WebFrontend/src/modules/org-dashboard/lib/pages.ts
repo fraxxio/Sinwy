@@ -34,31 +34,44 @@ export function slugFromTitle(title: string) {
 	return reserved.includes(slug) ? `${slug}-page` : slug;
 }
 
-export type PageState = "live" | "not-live" | "draft";
+export type PageState = "live" | "changed" | "not-live" | "draft";
 
-export const pageState = (page: Pick<PageListItemDto, "status" | "live">) =>
-	page.status === "draft" ? "draft" : page.live ? "live" : "not-live";
+/** Over the limit wins over a pending draft: the owner first needs to know the page is offline. */
+export const pageState = (
+	page: Pick<PageListItemDto, "status" | "live" | "hasUnpublishedChanges">,
+): PageState =>
+	page.status === "draft"
+		? "draft"
+		: !page.live
+			? "not-live"
+			: page.hasUnpublishedChanges
+				? "changed"
+				: "live";
 
 export const PAGE_STATE_LABELS: Record<PageState, string> = {
 	live: "Published",
+	changed: "Changes not live yet",
 	"not-live": "Published, not live",
 	draft: "Draft",
 };
 
-/** What the editor tells the owner: whether what they see is public. */
-export type EditorPageState = PageState | "changed";
+export const PAGE_STATE_BADGES = {
+	live: "secondary",
+	changed: "outline",
+	"not-live": "destructive",
+	draft: "outline",
+} as const satisfies Record<PageState, string>;
 
+/** What the editor tells the owner: whether what they see is public, counting edits not saved yet. */
 export const editorPageState = (
 	page: Pick<PageDetailDto, "status" | "live" | "hasUnpublishedChanges">,
 	unsaved: boolean,
-): EditorPageState => {
+): PageState => {
 	const state = pageState(page);
-	return state === "live" && (page.hasUnpublishedChanges || unsaved)
-		? "changed"
-		: state;
+	return state === "live" && unsaved ? "changed" : state;
 };
 
-export const EDITOR_PAGE_STATE_LABELS: Record<EditorPageState, string> = {
+export const EDITOR_PAGE_STATE_LABELS: Record<PageState, string> = {
 	draft: "Draft, not public",
 	live: "Live",
 	changed: "Changes not live yet",

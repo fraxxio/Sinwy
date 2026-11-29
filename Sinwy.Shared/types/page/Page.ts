@@ -28,6 +28,8 @@ export type PageListItemDto = {
 	status: PageStatus;
 	/** Published and inside the plan's served set, so the public URL answers. */
 	live: boolean;
+	/** Published, with a draft whose content differs from the published version. */
+	hasUnpublishedChanges: boolean;
 	updatedAt: string;
 	publishedAt: string | null;
 };
@@ -51,7 +53,6 @@ export type PageDetailDto = PageListItemDto & {
 	createdAt: string;
 	latestVersion: PageVersionDto;
 	publishedVersion: number | null;
-	hasUnpublishedChanges: boolean;
 };
 
 /** What anyone can read of a live page; never the draft. */

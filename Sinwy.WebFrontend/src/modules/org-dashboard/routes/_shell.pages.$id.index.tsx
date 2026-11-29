@@ -1,10 +1,16 @@
-import { hasPermission } from "@sinwy/shared";
+import { hasPermission, type PageDetailDto } from "@sinwy/shared";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import type { LinkDestinations } from "#/modules/org-dashboard/components/page-editor/publish-checks";
 import { DeletePageButton } from "#/modules/org-dashboard/components/pages/DeletePageButton";
 import { PageContentSummary } from "#/modules/org-dashboard/components/pages/PageContentSummary";
 import { PageDetailsForm } from "#/modules/org-dashboard/components/pages/PageDetailsForm";
-import { PagePublishing } from "#/modules/org-dashboard/components/pages/PagePublishing";
+import {
+	DraftActions,
+	PagePublishing,
+	PageStateBadge,
+} from "#/modules/org-dashboard/components/pages/PagePublishing";
+import { usePagePublishing } from "#/modules/org-dashboard/components/pages/use-page-publishing";
 import {
 	pageQuery,
 	pagesQuery,
@@ -60,37 +66,64 @@ function PageDetailPage() {
 		);
 
 	return (
+		<PageDetail
+			organization={organization}
+			page={page.data}
+			canWrite={canWrite}
+			destinations={{
+				services: services.data ?? [],
+				pages: otherLivePages.data ?? [],
+			}}
+		/>
+	);
+}
+
+function PageDetail({
+	organization,
+	page,
+	canWrite,
+	destinations,
+}: {
+	organization: { id: string; slug: string };
+	page: PageDetailDto;
+	canWrite: boolean;
+	destinations: LinkDestinations;
+}) {
+	const publishing = usePagePublishing({ organization, page, destinations });
+
+	return (
 		<>
 			<PageHeader
-				title={page.data.title}
+				title={page.title}
+				badge={<PageStateBadge page={page} />}
 				action={
 					canWrite && (
-						<DeletePageButton organization={organization} page={page.data} />
+						<div className="flex flex-wrap items-center gap-2">
+							<DraftActions page={page} publishing={publishing} />
+							<DeletePageButton organization={organization} page={page} />
+						</div>
 					)
 				}
 			/>
 			<ContentBox className="divide-y">
 				<PagePublishing
 					organization={organization}
-					page={page.data}
-					canWrite={canWrite}
-					destinations={{
-						services: services.data ?? [],
-						pages: otherLivePages.data ?? [],
-					}}
+					page={page}
+					publishing={canWrite ? publishing : undefined}
 				/>
 				<PageContentSummary
 					organizationSlug={organization.slug}
-					page={page.data}
+					page={page}
 					canWrite={canWrite}
 				/>
 				<PageDetailsForm
-					key={page.data.id}
+					key={page.id}
 					organization={organization}
-					page={page.data}
+					page={page}
 					readOnly={!canWrite}
 				/>
 			</ContentBox>
+			{canWrite && publishing.dialogs}
 		</>
 	);
 }

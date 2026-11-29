@@ -14,6 +14,7 @@ import {
 	sql,
 	sum,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 export type PageRow = typeof page.$inferSelect;
 export type PageVersionRow = Pick<
@@ -177,6 +178,30 @@ export const findPinnedVersion = async (
 		.from(pageContent)
 		.where(eq(pageContent.id, pinnedVersionId));
 	return row ?? null;
+};
+
+/** The organization's published pages whose latest content differs from the pinned version's. */
+export const findChangedPageIds = async (organizationId: string) => {
+	const pinned = alias(pageContent, "pinned");
+	const latest = alias(pageContent, "latest");
+	const latestContent = db
+		.select({ content: latest.content })
+		.from(latest)
+		.where(eq(latest.pageId, page.id))
+		.orderBy(desc(latest.version))
+		.limit(1);
+	const rows = await db
+		.select({ id: page.id })
+		.from(page)
+		.innerJoin(pinned, eq(pinned.id, page.publishedVersionId))
+		.where(
+			and(
+				eq(page.organizationId, organizationId),
+				eq(page.status, "published"),
+				sql`${pinned.content} <> (${latestContent})`,
+			),
+		);
+	return new Set(rows.map((row) => row.id));
 };
 
 /** Counts and inserts under the organization lock, so two creates can't both take the last place. */

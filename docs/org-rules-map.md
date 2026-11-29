@@ -218,6 +218,8 @@ Pages (every tier has them, up to a limit per organization)
 │  draft again, and the version it had pinned an ordinary one
 ├─ a published page has unpublished changes only when its latest content
 │  differs from the pinned content; a draft edited back to it has none
+│   └─ the dashboard's pages list and the page's detail page show such a
+│      page "Changes not live yet" instead of "Published"
 ├─ discarding drops the unpublished changes: the published content becomes a
 │  new latest version and is pinned, so the public page doesn't change and
 │  the discarded draft stays in the history; it skips the premium block check
