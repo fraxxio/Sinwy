@@ -696,6 +696,79 @@ test("list: usage, newest edit first, and only the oldest published pages within
 	expect(detail).toMatchObject({ status: "published", live: false });
 });
 
+test("list: hasUnpublishedChanges agrees with the detail through edit, undo, discard and unpublish", async () => {
+	await setPlan("professional");
+	const draft = await create({ title: "Draft" });
+	const clean = await create({ title: "Clean" });
+	const edited = await create({ title: "Edited" });
+	expect((await save(draft.id, 1)).status).toBe(200);
+	await publish(clean.id);
+	const published = await publish(edited.id);
+
+	const other = await seedOrg("Other");
+	const callOther = (method: string, path: string, body?: unknown) =>
+		call(method, path, other.ownerCookie, body, other.orgId);
+	const foreign = await unwrap<PageDetailDto>(
+		await callOther("POST", "pages", { title: "Foreign", slug: "foreign" }),
+	);
+	await callOther("POST", `pages/${foreign.id}/publish`, { baseVersion: 1 });
+	const foreignEdit = await unwrap<PageDetailDto>(
+		await callOther("PUT", `pages/${foreign.id}/content`, {
+			baseVersion: 1,
+			content: headingPage("Foreign draft"),
+		}),
+	);
+	expect(foreignEdit.hasUnpublishedChanges).toBe(true);
+
+	const expectChanged = async (changed: boolean) => {
+		const expected = {
+			[draft.id]: false,
+			[clean.id]: false,
+			[edited.id]: changed,
+		};
+		const list = await unwrap<PageListDto>(await call("GET", "pages"));
+		const fromList = Object.fromEntries(
+			list.items.map((item) => [item.id, item.hasUnpublishedChanges]),
+		);
+		const fromDetail = Object.fromEntries(
+			await Promise.all(
+				list.items.map(async (item) => [
+					item.id,
+					(await detailOf(item.id)).hasUnpublishedChanges,
+				]),
+			),
+		);
+		expect(fromList).toEqual(expected);
+		expect(fromDetail).toEqual(expected);
+	};
+	const edit = async (content: unknown) => {
+		const { latestVersion } = await detailOf(edited.id);
+		const res = await save(edited.id, latestVersion.version, content);
+		expect(res.status).toBe(200);
+		return unwrap<PageDetailDto>(res);
+	};
+
+	await expectChanged(false);
+
+	await edit(headingPage("Oops"));
+	await expectChanged(true);
+
+	await edit(published.latestVersion.content);
+	await expectChanged(false);
+
+	const oops = await edit(headingPage("Oops again"));
+	await expectChanged(true);
+	expect((await discard(edited.id, oops.latestVersion.version)).status).toBe(
+		200,
+	);
+	await expectChanged(false);
+
+	await edit(headingPage("Before unpublish"));
+	await expectChanged(true);
+	expect((await call("POST", `pages/${edited.id}/unpublish`)).status).toBe(200);
+	await expectChanged(false);
+});
+
 test("delete: the page and its versions go, and the place frees up", async () => {
 	const created = await create();
 	await save(created.id, 1);

@@ -33,6 +33,7 @@ import {
 	type ContentSaveCheck,
 	deletePage as deletePageRow,
 	discardDraft as discardDraftRow,
+	findChangedPageIds,
 	findLatestVersion,
 	findPage,
 	findPageLabels,
@@ -75,12 +76,17 @@ const servedPageIds = (membership: Membership) =>
 		limitsFor(membership.plan).pages,
 	);
 
-const toListItemDto = (row: PageRow, served: Set<string>): PageListItemDto => ({
+const toListItemDto = (
+	row: PageRow,
+	served: Set<string>,
+	changed: boolean,
+): PageListItemDto => ({
 	id: row.id,
 	title: row.title,
 	slug: row.slug,
 	status: row.status as PageStatus,
 	live: row.status === "published" && served.has(row.id),
+	hasUnpublishedChanges: row.status === "published" && changed,
 	updatedAt: row.updatedAt.toISOString(),
 	publishedAt: row.publishedAt?.toISOString() ?? null,
 });
@@ -100,7 +106,7 @@ const toDetailDto = async (
 		? await findPinnedVersion(row.publishedVersionId, latest.id)
 		: null;
 	return {
-		...toListItemDto(row, served),
+		...toListItemDto(row, served, pinned?.matchesLatest === false),
 		seoTitle: row.seoTitle,
 		seoDescription: row.seoDescription,
 		createdAt: row.createdAt.toISOString(),
@@ -111,8 +117,6 @@ const toDetailDto = async (
 			savedAt: latest.updatedAt.toISOString(),
 		},
 		publishedVersion: pinned?.version ?? null,
-		hasUnpublishedChanges:
-			row.status === "published" && pinned?.matchesLatest === false,
 	};
 };
 
@@ -128,12 +132,13 @@ const slugTaken = async <T>(write: () => Promise<T>) => {
 export const listPages = async (
 	membership: Membership,
 ): Promise<PageListDto> => {
-	const [rows, served] = await Promise.all([
+	const [rows, served, changed] = await Promise.all([
 		findPages(membership.organizationId),
 		servedPageIds(membership),
+		findChangedPageIds(membership.organizationId),
 	]);
 	return {
-		items: rows.map((row) => toListItemDto(row, served)),
+		items: rows.map((row) => toListItemDto(row, served, changed.has(row.id))),
 		usage: { used: rows.length, limit: limitsFor(membership.plan).pages },
 	};
 };
