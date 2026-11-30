@@ -953,6 +953,7 @@ test("publish: pins the latest version; later saves stay off the public page unt
 	await db.insert(organizationProfile).values({
 		organizationId: org.orgId,
 		tagline: "Cuts since 1999",
+		country: "LT",
 	});
 	const created = await create({ title: "Welcome", slug: "welcome" });
 	expect(await publicStatus("welcome")).toBe(404);
@@ -970,6 +971,7 @@ test("publish: pins the latest version; later saves stay off the public page unt
 		organization: {
 			name: "Salon",
 			slug: org.orgId,
+			country: "LT",
 			branding: { color: null, font: null },
 		},
 		title: "Welcome",

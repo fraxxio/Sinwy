@@ -60,6 +60,8 @@ export type PublicPageDto = {
 	organization: {
 		name: string;
 		slug: string;
+		/** ISO 3166-1 alpha-2; prices are written in its locale. */
+		country: string | null;
 		branding: OrganizationBrandingDto;
 	};
 	title: string;

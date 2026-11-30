@@ -35,7 +35,7 @@ import { FieldError } from "#/shared/components/ui/field";
 import { authClient } from "#/shared/lib/auth/auth-client";
 import { brandAttributes } from "#/shared/lib/branding";
 import { addDaysToDate, localDateOf, todayIn } from "#/shared/lib/date";
-import { formatMinorUnits } from "#/shared/lib/money";
+import { formatMinorUnits, priceLocaleFor } from "#/shared/lib/money";
 
 // a stale or hand-edited value drops back a step instead of failing the page
 const searchSchema = z.object({
@@ -126,12 +126,14 @@ function BookingSteps({
 	const search = Route.useSearch();
 	const navigate = Route.useNavigate();
 	const service = storefront.services.find(({ id }) => id === search.service);
+	const priceLocale = priceLocaleFor(storefront.organization.country);
 
 	if (!service)
 		return (
-			<Step title="Choose a service">
+			<Step title="Choose a service" priceLocale={priceLocale}>
 				<ServiceList
 					services={storefront.services}
+					priceLocale={priceLocale}
 					onPick={(serviceId) =>
 						void navigate({ search: { service: serviceId } })
 					}
@@ -142,7 +144,12 @@ function BookingSteps({
 	const backToServices = () => void navigate({ search: {} });
 	if (!search.start)
 		return (
-			<Step title="Pick a time" onBack={backToServices} service={service}>
+			<Step
+				title="Pick a time"
+				onBack={backToServices}
+				service={service}
+				priceLocale={priceLocale}
+			>
 				<TimeStep slug={slug} storefront={storefront} service={service} />
 			</Step>
 		);
@@ -150,6 +157,7 @@ function BookingSteps({
 	return (
 		<Step
 			title="Confirm"
+			priceLocale={priceLocale}
 			onBack={() =>
 				void navigate({ search: (prev) => ({ ...prev, start: undefined }) })
 			}
@@ -159,6 +167,7 @@ function BookingSteps({
 				storefront={storefront}
 				service={service}
 				startsAt={search.start}
+				priceLocale={priceLocale}
 				onBooked={onBooked}
 			/>
 		</Step>
@@ -168,11 +177,13 @@ function BookingSteps({
 function Step({
 	title,
 	service,
+	priceLocale,
 	onBack,
 	children,
 }: {
 	title: string;
 	service?: PublicServiceDto;
+	priceLocale: string;
 	onBack?: () => void;
 	children: React.ReactNode;
 }) {
@@ -194,7 +205,7 @@ function Step({
 			{service && (
 				<p className="text-muted-foreground text-sm">
 					{service.name} · {service.durationMinutes} min ·{" "}
-					{formatMinorUnits(service.priceMinor, service.currency)}
+					{formatMinorUnits(service.priceMinor, service.currency, priceLocale)}
 				</p>
 			)}
 			{children}
@@ -249,12 +260,14 @@ function Confirm({
 	storefront,
 	service,
 	startsAt,
+	priceLocale,
 	onBooked,
 }: {
 	slug: string;
 	storefront: StorefrontDto;
 	service: PublicServiceDto;
 	startsAt: string;
+	priceLocale: string;
 	onBooked: (booking: CustomerBookingDto) => void;
 }) {
 	const navigate = Route.useNavigate();
@@ -304,6 +317,7 @@ function Confirm({
 			startsAt={startsAt}
 			timezone={organization.timezone}
 			organizationName={organization.name}
+			priceLocale={priceLocale}
 			onConfirm={confirm}
 			onPickAnotherTime={() =>
 				void navigate({

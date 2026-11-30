@@ -6,9 +6,11 @@ import { formatMinorUnits } from "#/shared/lib/money";
 
 export function ServiceList({
 	services,
+	priceLocale,
 	onPick,
 }: {
 	services: PublicServiceDto[];
+	priceLocale: string;
 	onPick: (serviceId: string) => void;
 }) {
 	if (services.length === 0)
@@ -46,7 +48,11 @@ export function ServiceList({
 							</p>
 						</div>
 						<span className="font-medium">
-							{formatMinorUnits(service.priceMinor, service.currency)}
+							{formatMinorUnits(
+								service.priceMinor,
+								service.currency,
+								priceLocale,
+							)}
 						</span>
 						<ChevronRightIcon className="size-4 text-muted-foreground" />
 					</button>

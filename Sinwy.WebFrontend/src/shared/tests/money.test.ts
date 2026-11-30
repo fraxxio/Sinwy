@@ -3,6 +3,7 @@ import {
 	formatAmountInput,
 	formatMinorUnits,
 	parseMinorUnits,
+	priceLocaleFor,
 } from "../lib/money";
 
 it("scales two-decimal currencies by 100", () => {
@@ -25,6 +26,35 @@ it("falls back to a dash for a currency Intl can't format", () => {
 
 it("scales three-decimal currencies by 1000", () => {
 	expect(formatMinorUnits(12345, "KWD", "en-US")).toBe("KWD\u00a012.345");
+});
+
+it("uses no-break spaces only, whatever space ICU picks", () => {
+	const price = formatMinorUnits(123450, "EUR", "fr-FR");
+	expect(price).not.toContain("\u202f");
+	expect(price).toBe("1\u00a0234,50\u00a0€");
+});
+
+it("derives the price locale from the business's country", () => {
+	expect(priceLocaleFor("LT")).toBe("lt-Latn-LT-u-nu-latn");
+	expect(priceLocaleFor("US")).toBe("en-Latn-US-u-nu-latn");
+	expect(priceLocaleFor("XK")).toBe("sq-Latn-XK-u-nu-latn");
+	expect(formatMinorUnits(1250, "EUR", priceLocaleFor("LT"))).toBe(
+		"12,50\u00a0€",
+	);
+	expect(formatMinorUnits(1250, "EUR", priceLocaleFor("US"))).toBe("€12.50");
+});
+
+it("falls back to en without a country Intl can place", () => {
+	expect(priceLocaleFor(null)).toBe("en");
+	expect(priceLocaleFor("")).toBe("en");
+	expect(priceLocaleFor("LTU")).toBe("en");
+	expect(priceLocaleFor("1")).toBe("en");
+});
+
+it("keeps Latin digits for a country whose default digits aren't", () => {
+	const price = formatMinorUnits(123450, "EUR", priceLocaleFor("EG"));
+	expect(price).toMatch(/1,234\.50/);
+	expect(price).not.toMatch(/[\u0660-\u0669]/);
 });
 
 it("parses typed amounts into minor units", () => {

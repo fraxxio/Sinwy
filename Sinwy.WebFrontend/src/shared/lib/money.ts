@@ -1,6 +1,22 @@
 /**
+ * The locale a business's prices are written in, from its country: LT → `12,50 €`,
+ * US → `€12.50`. Always Latin digits; `en` without a country Intl can place.
+ */
+export function priceLocaleFor(country: string | null) {
+	if (!country) return "en";
+	try {
+		const { baseName } = new Intl.Locale("und", { region: country }).maximize();
+		return new Intl.Locale(baseName, { numberingSystem: "latn" }).toString();
+	} catch {
+		return "en";
+	}
+}
+
+/**
  * Formats an integer amount in the currency's minor units (cents, or yen for
  * JPY). "—" for a currency Intl doesn't know, so one bad value can't break a page.
+ * Every space is a no-break space, so ICU versions that differ in which space
+ * they use still render the same text on the server and in the browser.
  */
 export function formatMinorUnits(
 	amount: number,
@@ -14,7 +30,7 @@ export function formatMinorUnits(
 		return "—";
 	}
 	const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
-	return format.format(amount / 10 ** digits);
+	return format.format(amount / 10 ** digits).replace(/\s/g, "\u00a0");
 }
 
 /** How many decimals the currency's minor unit has: 2 for EUR, 0 for JPY. */
