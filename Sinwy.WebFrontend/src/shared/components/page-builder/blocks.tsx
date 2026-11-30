@@ -21,6 +21,8 @@ export type PageMetadata = {
 	branding: OrganizationBrandingDto | null;
 	/** Live page id → slug, for the editor canvas; served content has its page links resolved already. */
 	pageAddresses?: ReadonlyMap<string, string>;
+	/** Unset in the dashboard, which formats prices in the browser's locale. */
+	priceLocale?: string | undefined;
 };
 
 export const pageMetadata = ({
@@ -28,12 +30,14 @@ export const pageMetadata = ({
 	services,
 	branding,
 	pageAddresses,
+	priceLocale,
 }: Metadata): Required<PageMetadata> => ({
 	organizationSlug:
 		typeof organizationSlug === "string" ? organizationSlug : "",
 	services: Array.isArray(services) ? services : [],
 	branding: branding ?? null,
 	pageAddresses: pageAddresses instanceof Map ? pageAddresses : new Map(),
+	priceLocale: typeof priceLocale === "string" ? priceLocale : undefined,
 });
 
 /** The page around its blocks, in the organization's branding; the editor's canvas uses it too. */
@@ -132,9 +136,11 @@ const shownServices = (services: PublicServiceDto[], ids: string[]) =>
 function ServiceList({
 	services,
 	organizationSlug,
+	priceLocale,
 }: {
 	services: PublicServiceDto[];
 	organizationSlug: string;
+	priceLocale: string | undefined;
 }) {
 	return (
 		<ul className="divide-y overflow-hidden rounded-xl border bg-card text-left text-card-foreground">
@@ -149,7 +155,11 @@ function ServiceList({
 						)}
 						<p className="text-muted-foreground text-sm">
 							{service.durationMinutes} min ·{" "}
-							{formatMinorUnits(service.priceMinor, service.currency)}
+							{formatMinorUnits(
+								service.priceMinor,
+								service.currency,
+								priceLocale,
+							)}
 						</p>
 					</div>
 					<a
@@ -282,14 +292,20 @@ export const BLOCK_RENDERS: {
 	},
 
 	Services: ({ title, intro, serviceIds, puck }) => {
-		const { services, organizationSlug } = pageMetadata(puck.metadata);
+		const { services, organizationSlug, priceLocale } = pageMetadata(
+			puck.metadata,
+		);
 		const shown = shownServices(services, serviceIds);
 		return (
 			<section className="grid gap-4">
 				{title && <h2 className={HEADINGS["2"]}>{title}</h2>}
 				{intro && <div className={RICH_TEXT}>{intro}</div>}
 				{shown.length > 0 ? (
-					<ServiceList services={shown} organizationSlug={organizationSlug} />
+					<ServiceList
+						services={shown}
+						organizationSlug={organizationSlug}
+						priceLocale={priceLocale}
+					/>
 				) : (
 					puck.isEditing && <Placeholder>No services to show yet.</Placeholder>
 				)}
@@ -298,14 +314,20 @@ export const BLOCK_RENDERS: {
 	},
 
 	Booking: ({ title, intro, serviceIds, puck }) => {
-		const { services, organizationSlug } = pageMetadata(puck.metadata);
+		const { services, organizationSlug, priceLocale } = pageMetadata(
+			puck.metadata,
+		);
 		const shown = shownServices(services, serviceIds);
 		return (
 			<section className="grid gap-4 rounded-xl bg-muted p-6 sm:p-8">
 				{title && <h2 className={HEADINGS["2"]}>{title}</h2>}
 				{intro && <div className={RICH_TEXT}>{intro}</div>}
 				{shown.length > 0 ? (
-					<ServiceList services={shown} organizationSlug={organizationSlug} />
+					<ServiceList
+						services={shown}
+						organizationSlug={organizationSlug}
+						priceLocale={priceLocale}
+					/>
 				) : (
 					puck.isEditing && <Placeholder>No services to show yet.</Placeholder>
 				)}

@@ -33,6 +33,7 @@ export function ConfirmStep({
 	startsAt,
 	timezone,
 	organizationName,
+	priceLocale,
 	onConfirm,
 	onPickAnotherTime,
 }: {
@@ -40,6 +41,7 @@ export function ConfirmStep({
 	startsAt: string;
 	timezone: string;
 	organizationName: string;
+	priceLocale: string;
 	onConfirm: (values: ConfirmValues) => Promise<ConfirmError | null>;
 	onPickAnotherTime: () => void;
 }) {
@@ -80,7 +82,13 @@ export function ConfirmStep({
 						<span className="text-muted-foreground">({timezone})</span>
 					</dd>
 					<dt className="text-muted-foreground">Price</dt>
-					<dd>{formatMinorUnits(service.priceMinor, service.currency)}</dd>
+					<dd>
+						{formatMinorUnits(
+							service.priceMinor,
+							service.currency,
+							priceLocale,
+						)}
+					</dd>
 				</dl>
 				{service.requiresApproval && (
 					<p className="rounded-lg bg-muted p-3 text-sm">

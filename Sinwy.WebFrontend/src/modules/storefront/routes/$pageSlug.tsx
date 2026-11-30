@@ -5,6 +5,7 @@ import { publicPageQuery } from "#/modules/storefront/lib/storefront-queries";
 import { useTrackEvent } from "#/modules/storefront/lib/track";
 import { EmptyState } from "#/shared/components/EmptyState";
 import { PageDocumentView } from "#/shared/components/page-builder/PageDocumentView";
+import { priceLocaleFor } from "#/shared/lib/money";
 
 export const Route = createFileRoute("/$organizationSlug/$pageSlug")({
 	loader: async ({ params, context }) => {
@@ -61,6 +62,7 @@ function PublicPage() {
 					organizationSlug: page.organization.slug,
 					services: page.services,
 					branding: page.organization.branding,
+					priceLocale: priceLocaleFor(page.organization.country),
 				}}
 			/>
 		</article>

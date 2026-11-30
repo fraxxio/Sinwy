@@ -1,4 +1,5 @@
 import type { PublicServiceDto } from "@sinwy/shared";
+import { Link } from "@tanstack/react-router";
 import { CalendarXIcon, ChevronRightIcon } from "lucide-react";
 import { EmptyState } from "#/shared/components/EmptyState";
 import { Badge } from "#/shared/components/ui/badge";
@@ -6,10 +7,10 @@ import { formatMinorUnits } from "#/shared/lib/money";
 
 export function ServiceList({
 	services,
-	onPick,
+	priceLocale,
 }: {
 	services: PublicServiceDto[];
-	onPick: (serviceId: string) => void;
+	priceLocale: string;
 }) {
 	if (services.length === 0)
 		return (
@@ -24,10 +25,11 @@ export function ServiceList({
 		<ul className="divide-y rounded-xl border bg-card">
 			{services.map((service) => (
 				<li key={service.id}>
-					<button
-						type="button"
+					<Link
+						from="/$organizationSlug/book"
+						to="."
+						search={{ service: service.id }}
 						className="flex w-full items-center gap-4 p-4 text-left transition-colors hover:bg-muted/60"
-						onClick={() => onPick(service.id)}
 					>
 						<div className="min-w-0 flex-1 space-y-1">
 							<div className="flex flex-wrap items-center gap-2">
@@ -46,10 +48,14 @@ export function ServiceList({
 							</p>
 						</div>
 						<span className="font-medium">
-							{formatMinorUnits(service.priceMinor, service.currency)}
+							{formatMinorUnits(
+								service.priceMinor,
+								service.currency,
+								priceLocale,
+							)}
 						</span>
 						<ChevronRightIcon className="size-4 text-muted-foreground" />
-					</button>
+					</Link>
 				</li>
 			))}
 		</ul>

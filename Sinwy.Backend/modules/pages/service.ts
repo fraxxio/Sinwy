@@ -375,6 +375,7 @@ export const getPublicPage = async (
 		organization: {
 			name: organization.name,
 			slug: organization.slug,
+			country: organization.country,
 			branding: organization.branding,
 		},
 		title: row.title,

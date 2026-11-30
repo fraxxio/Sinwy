@@ -145,6 +145,7 @@ export const findPublicOrganizationPlan = async (slug: string) => {
 		slug: row.slug,
 		tagline: row.tagline,
 		timezone: row.timezone,
+		country: row.country,
 		branding: toBranding(row),
 		plan: organizationPlanOf(row),
 	};
