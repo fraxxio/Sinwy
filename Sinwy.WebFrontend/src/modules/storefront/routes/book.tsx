@@ -10,7 +10,12 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { createFileRoute, useLocation } from "@tanstack/react-router";
+import {
+	ClientOnly,
+	createFileRoute,
+	notFound,
+	useLocation,
+} from "@tanstack/react-router";
 import { ArrowLeftIcon, StoreIcon } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
@@ -32,6 +37,7 @@ import { BookableTimesPicker } from "#/shared/components/booking/BookableTimesPi
 import { EmptyState } from "#/shared/components/EmptyState";
 import { Button } from "#/shared/components/ui/button";
 import { FieldError } from "#/shared/components/ui/field";
+import { Skeleton } from "#/shared/components/ui/skeleton";
 import { authClient } from "#/shared/lib/auth/auth-client";
 import { brandAttributes } from "#/shared/lib/branding";
 import { addDaysToDate, localDateOf, todayIn } from "#/shared/lib/date";
@@ -45,14 +51,37 @@ const searchSchema = z.object({
 });
 
 export const Route = createFileRoute("/$organizationSlug/book")({
-	ssr: false,
 	validateSearch: searchSchema,
-	loader: ({ params, context }) =>
-		context.queryClient.ensureQueryData(
+	loader: async ({ params, context }) => {
+		const storefront = await context.queryClient.ensureQueryData(
 			storefrontQuery(params.organizationSlug),
-		),
+		);
+		if (!storefront) throw notFound();
+		return storefront;
+	},
+	head: ({ loaderData: storefront }) => {
+		if (!storefront) return { meta: [{ title: "Booking page not available" }] };
+		const { name, tagline } = storefront.organization;
+		return {
+			meta: [
+				{ title: `Book with ${name}` },
+				...(tagline ? [{ name: "description", content: tagline }] : []),
+			],
+		};
+	},
 	component: BookPage,
+	notFoundComponent: BookingPageUnavailable,
 });
+
+function BookingPageUnavailable() {
+	return (
+		<EmptyState
+			icon={<StoreIcon />}
+			title="This booking page isn't available"
+			description="The link may be wrong, or the business isn't taking bookings on Sinwy right now."
+		/>
+	);
+}
 
 function BookPage() {
 	const { organizationSlug: slug } = Route.useParams();
@@ -61,14 +90,7 @@ function BookPage() {
 	const navigate = Route.useNavigate();
 	useTrackEvent(slug, "view");
 
-	if (!storefront)
-		return (
-			<EmptyState
-				icon={<StoreIcon />}
-				title="This booking page isn't available"
-				description="The link may be wrong, or the business isn't taking bookings on Sinwy right now."
-			/>
-		);
+	if (!storefront) return <BookingPageUnavailable />;
 
 	const { organization } = storefront;
 	const place = [organization.city, organization.country]
@@ -131,13 +153,7 @@ function BookingSteps({
 	if (!service)
 		return (
 			<Step title="Choose a service" priceLocale={priceLocale}>
-				<ServiceList
-					services={storefront.services}
-					priceLocale={priceLocale}
-					onPick={(serviceId) =>
-						void navigate({ search: { service: serviceId } })
-					}
-				/>
+				<ServiceList services={storefront.services} priceLocale={priceLocale} />
 			</Step>
 		);
 
@@ -150,7 +166,9 @@ function BookingSteps({
 				service={service}
 				priceLocale={priceLocale}
 			>
-				<TimeStep slug={slug} storefront={storefront} service={service} />
+				<ClientOnly fallback={<Skeleton className="h-64" />}>
+					<TimeStep slug={slug} storefront={storefront} service={service} />
+				</ClientOnly>
 			</Step>
 		);
 
@@ -162,14 +180,16 @@ function BookingSteps({
 				void navigate({ search: (prev) => ({ ...prev, start: undefined }) })
 			}
 		>
-			<Confirm
-				slug={slug}
-				storefront={storefront}
-				service={service}
-				startsAt={search.start}
-				priceLocale={priceLocale}
-				onBooked={onBooked}
-			/>
+			<ClientOnly fallback={<Skeleton className="h-96" />}>
+				<Confirm
+					slug={slug}
+					storefront={storefront}
+					service={service}
+					startsAt={search.start}
+					priceLocale={priceLocale}
+					onBooked={onBooked}
+				/>
+			</ClientOnly>
 		</Step>
 	);
 }
