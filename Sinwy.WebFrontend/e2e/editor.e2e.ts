@@ -1120,6 +1120,35 @@ test.describe("photos", () => {
 			/"src":"[^"]/,
 		);
 	});
+
+	test.describe("empty slots", () => {
+		test.use({ seed: "photoSlots" });
+
+		test("a new Photos block asks for a photo in each slot, and clicking that text selects the Image's upload", async ({
+			pages,
+			editor,
+		}) => {
+			const pageId = await pages.create([
+				section("salon", [heading("salon-title", "Inside the salon")]),
+			]);
+			await editor.open(pageId);
+			const addPhoto = editor.canvas.getByText("Add a photo", { exact: true });
+
+			await editor.block("salon-title").click();
+			await editor.drawer
+				.getByRole("button", { name: "Add Photos", exact: true })
+				.last()
+				.click();
+			await expect(editor.selected).toHaveText("Photos");
+			await expect(addPhoto).toHaveCount(2);
+
+			await addPhoto.nth(1).click();
+			await expect(editor.selected).toHaveText("Image");
+			await expect(
+				editor.settings.getByRole("button", { name: "Upload photo" }),
+			).toBeVisible();
+		});
+	});
 });
 
 test.describe("links", () => {

@@ -7,6 +7,7 @@ import type {
 	RichTextField,
 	SlotField,
 } from "@sinwy/shared";
+import { ImagePlus } from "lucide-react";
 import type { ReactNode } from "react";
 import { buttonVariants } from "#/shared/components/ui/button";
 import { brandAttributes } from "#/shared/lib/branding";
@@ -193,6 +194,30 @@ function Placeholder({
 	);
 }
 
+function EmptyImage({ className }: { className?: string }) {
+	return (
+		<div
+			className={cn(
+				"@container grid min-h-24 w-full min-w-0 place-content-center overflow-hidden rounded-xl border-2 border-muted-foreground border-dashed bg-card text-center text-card-foreground",
+				className,
+			)}
+		>
+			<div className="grid justify-items-center gap-1 @min-[12rem]:gap-2 p-1 @min-[9rem]:p-3">
+				<ImagePlus
+					aria-hidden
+					className="size-5 @min-[12rem]:size-8 text-muted-foreground"
+				/>
+				<p className="font-medium text-xs @min-[5rem]:text-sm @min-[12rem]:text-base">
+					Add a photo
+				</p>
+				<p className="@min-[9rem]:block hidden @min-[12rem]:text-sm text-muted-foreground text-xs">
+					Click, then upload it on the right
+				</p>
+			</div>
+		</div>
+	);
+}
+
 export const BLOCK_RENDERS: {
 	[T in BlockType]: (props: RenderProps<T>) => ReactNode;
 } = {
@@ -223,9 +248,7 @@ export const BLOCK_RENDERS: {
 	Image: ({ src, alt, aspect, puck }) => {
 		const safe = imageSrc(src);
 		if (!safe)
-			return puck.isEditing ? (
-				<Placeholder className={ASPECTS[aspect]}>Image</Placeholder>
-			) : null;
+			return puck.isEditing ? <EmptyImage className={ASPECTS[aspect]} /> : null;
 		return (
 			<img
 				src={safe}
