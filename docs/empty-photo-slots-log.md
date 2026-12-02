@@ -62,3 +62,33 @@ Finished phases of [empty-photo-slots-plan.md](empty-photo-slots-plan.md).
 - Shipped: `PhotoSlots.tsx` (region "Photos in this block") rendered in `RightPanel`'s scroll area above `Puck.Fields`, only for a selected Photos block; reads `selectedItem` from Puck state. Rows "Photo N", "Empty" or a 40px thumbnail, and an "Add"/"Change" button (accessible names "Add Photo 2", "Change Photo 2") calling `show(id)`. Pure helper `photoSlots` in `images.ts` (set = `imageSrc(src)` not null). Unit tests in `page-editor-images.test.ts`; e2e "the Photos panel lists each photo as empty or set…" in `photos` › `empty slots`, covering upload and deleting a slot.
 - Differs from plan: none in behaviour. The e2e reselects Photos with Escape after a delete, because the delete toast (top-right) covers the panel's "Select parent block" button for its whole ~10s lifetime and has no reachable close button; that predates this phase.
 - Checked in the running app (subagent, all pass): hint and two Empty rows above "Space between photos"; "Add Photo 2" selects the second slot and scrolls the canvas to it (tested with the canvas scrolled away); upload, then reselect shows Photo 2 with thumbnail and "Change", Photo 1 "Empty"; `page_content` has the `/api/files/pages/<orgId>/` URL in the second Image only, `page_image` has its row, file serves 200. Console and server logs clean. Findings outside scope: uploading into one slot also sets the empty slot's shape to Wide (intended: one shape per row); drawer "Add X" buttons are duplicated (known, tests use `.last()`).
+
+## Phase 3: Usability rerun: task 3, and cleanup (research)
+
+**Goal:** a cold agent reruns task 3 and fills both slots with no guessing (the issue's Done when); the plan is closed out.
+
+**Files:**
+- Method: Standing notes, "Task 3 method". Servers may already be running from Phase 2 (logs in `/tmp/sinwy-p2/`); check :3000 and :3001 before starting them.
+- Open findings: the publish dialog says visitors "would see them as they are" for empty photos, but they see nothing; a Section whose photos are all empty shows its tone as an empty band on the storefront (out of scope unless the product owner says otherwise); the delete toast covers "Select parent block" (Standing notes).
+- Where findings land: `shared/components/page-builder/blocks.tsx` (`EmptyImage`), `page-editor/PhotoSlots.tsx` and `images.ts` (`photoSlots`) for the panel list, `page-editor/image-field.tsx`, `page-editor/BlockChrome.tsx` (toolbar), `Sinwy.Shared/types/page/blocks/blocks.ts` (labels).
+- Cleanup: `/tmp/sinwy-p2/` (server/web logs, screenshots, `photo2.jpg`) and the seeded `pro-org` orgs from Phase 2's Verify.
+
+**Steps:**
+- Run task 3 per the method with a cold agent. Record its path, ease (1–5), and every moment it hesitated, guessed or clicked the wrong thing, especially around the slots, the toolbar label and the Photos panel.
+- Fix small findings here; ask before filing larger ones as issues. Keep `bun run test:editor` green.
+- Update `docs/user-flow-map.md` if it describes adding photos. Close out this plan's log.
+- Final step: stop every dev server started during this plan's work unless the user asked to keep it running, and delete the scratch seed script, drawn photos, screenshots and browser logs.
+
+**Tests that matter:**
+- Any fix keeps `bun run test:editor` and `bun run verify` green.
+
+**Done when:**
+- The agent fills both slots without guessing (no wrong clicks on the toolbar or placeholder, no trying fields at random) and task 3 scores 5, or the remaining gaps are filed as issues with the product owner's OK.
+
+**Verify:** Seed `pro-org` with a published "Home" page without photos (scratch script through the API). The cold agent is told only: "Put two photos of the salon side by side. The photos are in <folder>." Afterwards the storefront shows two photos in one row on desktop, the published `page_content` holds two `/api/files/pages/<orgId>/` URLs, and `page_image` has matching rows. Nothing is simulated except login.
+
+### Log (2026-12-02, `feat(web, shared): open the file picker from a Photos slot's Add and call the Image block "Photo"`)
+- Shipped: the panel's "Add Photo N" (empty slots only) now opens the file picker at once and selects that slot; the hidden input lives in `PhotoSlots`, which stays mounted while the selection moves to the slot, and uploads through the shared `uploads` store under the slot's `<id>:src` key with the exported `useWriteImage`, so the Image panel shows the progress. "Change" still only selects. The Image block's label is now "Photo" (toolbar, panel heading, palette, publish dialog "Photo 2 in Photos"). The publish dialog no longer claims visitors see unfilled items "as they are" (empty photos show nothing): "Fill them in first, or publish anyway."
+- Differs from plan: Decision "the Photos panel's row button selects that slot" changed with the product owner: Add (empty) also opens the picker; the canvas click still only selects. The rename to "Photo" wasn't planned; both cold runs stopped at "Image" while everything around it said photo.
+- Checked in the running app: two cold task 3 runs (seeded `pro-org`, "Home" published through the API, three drawn photos incl. a 3.5 MB one). Run 1 (before the changes): path Pages → Home → Edit content → Photos Add → panel "Add Photo 1" → Upload photo → click slot 2 → Upload photo → publish; no wrong clicks on the placeholder or toolbar, ease 4 (extra Add → Upload step, toolbar over text, Shape switching to Wide, phones Stacked). Run 2 (Add opens the picker): went through the canvas slots instead, ease 4 ("Image" vs "Photo", Shape switching, a first slot click that did nothing; not reproduced in two scripted tries, likely its locator click). Both published; storefront shows the two photos side by side on desktop, published `page_content` has two `/api/files/pages/<orgId>/` URLs, `page_image` has both rows (the 3.5 MB photo stored at 1.1 MB). No console, server or web log errors. The new Add → picker path is covered by e2e, not by a cold run.
+- Filed with the product owner's OK: #97 (storefront shows Sinwy's marketing header and footer), #98 (selected block's toolbar covers content; unlabelled parent icon), #99 (toasts cover the settings panel's toolbar), #100 (no way to add a third photo from the panel), #101 (upload changes Shape silently; crop not shown), #102 (Move up/down on a photo doesn't say what it moves); live-region "Draggable item Image-<id> was dropped" on a click added to #89. Kept: phones default to Stacked; Section with only empty photos shows an empty band on the storefront (out of scope). `docs/user-flow-map.md` doesn't cover the editor, so unchanged.

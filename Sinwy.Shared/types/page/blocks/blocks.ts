@@ -107,7 +107,7 @@ const RichText = defineBlock({
 });
 
 const Image = defineBlock({
-	label: "Image",
+	label: "Photo",
 	description: "A single photo.",
 	group: "content",
 	fields: {

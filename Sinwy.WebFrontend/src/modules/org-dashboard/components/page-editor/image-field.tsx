@@ -29,7 +29,7 @@ const noUploads = () => () => {};
  * Writes the uploaded photo, and the shape that fits it where the block has one, as a single history entry. In a
  * Photos row every photo takes the same shape, so the row stays even.
  */
-function useWriteImage() {
+export function useWriteImage() {
 	const getPuck = useGetPuck();
 	return (blockId: string, name: string, src: string, shape: ImageShape) => {
 		const { dispatch, getItemBySelector, getSelectorForId } = getPuck();

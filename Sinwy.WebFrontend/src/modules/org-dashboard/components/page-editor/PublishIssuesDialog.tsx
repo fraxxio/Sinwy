@@ -44,9 +44,7 @@ export function PublishIssuesDialog({
 						{one ? "Something looks unfilled" : "Some things look unfilled"}
 					</AlertDialogTitle>
 					<AlertDialogDescription>
-						Visitors would see {one ? "it" : "them"} as{" "}
-						{one ? "it is" : "they are"}. Fill {one ? "it" : "them"} in first,
-						or publish anyway.
+						Fill {one ? "it" : "them"} in first, or publish anyway.
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<ul className="grid max-h-64 gap-1 overflow-y-auto text-sm">
