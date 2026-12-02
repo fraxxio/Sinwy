@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
 	type ImageEncoding,
 	MAX_IMAGE_SIDE,
+	photoSlots,
 	planImageResize,
 	rowShape,
 	shapeFor,
@@ -96,5 +97,43 @@ describe("rowShape", () => {
 		expect(rowShape("square", [photo("wide")])).toBe("square");
 		expect(rowShape("wide", [photo("square")])).toBe("square");
 		expect(rowShape("wide", [photo("auto")])).toBe("square");
+	});
+});
+
+describe("photoSlots", () => {
+	const image = (id: string, src: unknown) => ({
+		type: "Image",
+		props: { id, src, alt: "", aspect: "square" },
+	});
+	const photos = (items: unknown[]) => ({
+		type: "Photos",
+		props: { id: "photos", gap: "medium", items },
+	});
+
+	it("numbers the photos in slot order and keeps a safe src", () => {
+		const src = "https://example.com/api/files/pages/org/a.jpg";
+		expect(
+			photoSlots(photos([image("b", ""), image("a", src), image("c", "")])),
+		).toEqual([
+			{ id: "b", number: 1, src: null },
+			{ id: "a", number: 2, src },
+			{ id: "c", number: 3, src: null },
+		]);
+	});
+
+	it("counts an unsafe or missing src as empty, like the canvas", () => {
+		expect(
+			photoSlots(
+				photos([
+					image("script", "javascript:alert(1)"),
+					image("blank", "   "),
+					image("missing", undefined),
+				]),
+			).map((slot) => slot.src),
+		).toEqual([null, null, null]);
+	});
+
+	it("has no rows when the block has no items", () => {
+		expect(photoSlots({ type: "Photos", props: { id: "photos" } })).toEqual([]);
 	});
 });

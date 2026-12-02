@@ -24,6 +24,8 @@ export type Stack = {
 	thirdPro: SeededOrg;
 	/** Photo uploads; its files count against its own storage quota. */
 	photos: SeededOrg;
+	/** Empty photo slots on the canvas and in the Photos panel. */
+	photoSlots: SeededOrg;
 	/** Button links; holds services and a second live page. */
 	links: SeededOrg;
 	deleting: SeededOrg;

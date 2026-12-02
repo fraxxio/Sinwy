@@ -53,9 +53,9 @@ describe("publishIssues", () => {
 				problem: "Still has its sample text",
 			},
 			{ id: "button", block: "Button in Columns", problem: "Has no label" },
-			{ id: "image-shown", block: "Image in Columns", problem: "Has no photo" },
-			{ id: "photos-0", block: "Image 1 in Photos", problem: "Has no photo" },
-			{ id: "photos-1", block: "Image 2 in Photos", problem: "Has no photo" },
+			{ id: "image-shown", block: "Photo in Columns", problem: "Has no photo" },
+			{ id: "photos-0", block: "Photo 1 in Photos", problem: "Has no photo" },
+			{ id: "photos-1", block: "Photo 2 in Photos", problem: "Has no photo" },
 		]);
 	});
 
@@ -69,7 +69,7 @@ describe("publishIssues", () => {
 			}),
 		];
 		expect(publishIssues(content, nowhere)).toEqual([
-			{ id: "image", block: "Image in Find us", problem: "Has no photo" },
+			{ id: "image", block: "Photo in Find us", problem: "Has no photo" },
 		]);
 	});
 
@@ -135,7 +135,7 @@ describe("publishIssues", () => {
 			},
 		];
 		expect(publishIssues(content, nowhere)).toEqual([
-			{ id: "image", block: "Image in Section", problem: "Has no photo" },
+			{ id: "image", block: "Photo in Section", problem: "Has no photo" },
 		]);
 	});
 

@@ -31,6 +31,7 @@ import { DeleteToast } from "./DeleteToast";
 import { EditorCanvas } from "./EditorCanvas";
 import { usePuck, VIEWPORTS } from "./editor-config";
 import { PreloadRichText } from "./editor-fields";
+import { PhotoSlots } from "./PhotoSlots";
 import {
 	PageStateBadge,
 	PublishActions,
@@ -247,6 +248,7 @@ function RightPanel() {
 				<>
 					<BlockToolbar />
 					<div className="min-h-0 flex-1 overflow-y-auto">
+						<PhotoSlots />
 						<Puck.Fields />
 					</div>
 				</>

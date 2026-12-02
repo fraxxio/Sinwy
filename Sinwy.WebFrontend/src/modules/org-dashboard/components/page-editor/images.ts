@@ -1,4 +1,5 @@
-import { IMAGE_UPLOAD_LIMITS } from "@sinwy/shared";
+import { type BlockNode, IMAGE_UPLOAD_LIMITS } from "@sinwy/shared";
+import { imageSrc } from "#/shared/components/page-builder/urls";
 
 export const MAX_IMAGE_SIDE = 2400;
 
@@ -101,4 +102,21 @@ export async function shrinkImage(file: Blob): Promise<ShrinkResult> {
 	} finally {
 		bitmap.close();
 	}
+}
+
+export type PhotoSlot = { id: string; number: number; src: string | null };
+
+/** The Images in a Photos block, in slot order; `src` is null when the canvas would show the slot as empty. */
+export function photoSlots(photos: BlockNode): PhotoSlot[] {
+	const items = photos.props["items"];
+	return (Array.isArray(items) ? (items as BlockNode[]) : []).map(
+		(item, index) => {
+			const src = item.props["src"];
+			return {
+				id: item.props.id,
+				number: index + 1,
+				src: typeof src === "string" ? imageSrc(src) : null,
+			};
+		},
+	);
 }

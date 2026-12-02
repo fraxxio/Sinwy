@@ -209,6 +209,7 @@ describe("PageDocumentView", () => {
 					block("Image", { src: "https://cdn.example/1.jpg" }),
 					block("Image", { src: "https://cdn.example/2.jpg" }),
 					block("Image"),
+					block("Image", { src: "javascript:alert(1)" }),
 				],
 			});
 		const stacked = render(doc([photos({})]));
@@ -217,6 +218,8 @@ describe("PageDocumentView", () => {
 		expect(stacked).toContain('src="https://cdn.example/1.jpg"');
 		expect(stacked).toContain('src="https://cdn.example/2.jpg"');
 		expect(stacked.match(/<img/g)).toHaveLength(2);
+		expect(stacked).not.toContain("Add a photo");
+		expect(stacked).not.toContain("javascript:");
 		expect(stacked).toContain("max-sm:grid-cols-1");
 		expect(stacked).toContain("[--gap:--spacing(4)]");
 		expect(row).not.toContain("max-sm:grid-cols-1");

@@ -292,7 +292,7 @@ describe("canvas names", () => {
 		expect(labels.map((id) => canvasLabel(content(), id))).toEqual([
 			"Section · Find us",
 			"Heading in Find us",
-			"Image",
+			"Photo",
 			"Section",
 			null,
 		]);

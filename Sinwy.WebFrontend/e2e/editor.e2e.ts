@@ -59,10 +59,10 @@ test.describe("on Professional", () => {
 		await editor.block("welcome").click();
 		await expect(editor.selected).toHaveText("Heading");
 		await editor.drawer
-			.getByRole("button", { name: "Add Image", exact: true })
+			.getByRole("button", { name: "Add Photo", exact: true })
 			.last()
 			.click();
-		await expect(editor.selected).toHaveText("Image");
+		await expect(editor.selected).toHaveText("Photo");
 
 		await page.keyboard.press("Escape");
 		await page.keyboard.press("Escape");
@@ -801,13 +801,13 @@ test.describe("publishing", () => {
 		await editor.button("Publish").click();
 		await expect(rows).toHaveText([
 			/^Heading in Section · Still has its sample text/,
-			/^Image 1 in Photos · Has no photo/,
-			/^Image 2 in Photos · Has no photo/,
+			/^Photo 1 in Photos · Has no photo/,
+			/^Photo 2 in Photos · Has no photo/,
 		]);
 		await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
 		await rows.nth(1).getByRole("button", { name: "Show" }).click();
 		await expect(dialog).toBeHidden();
-		await expect(editor.selected).toHaveText("Image");
+		await expect(editor.selected).toHaveText("Photo");
 		await expect(editor.block("photo-1")).toBeInViewport();
 		await expect(editor.pageState).toHaveText("Draft, not public");
 
@@ -943,7 +943,7 @@ test.describe("photos", () => {
 		const fileInput = editor.settings.getByLabel("Upload photo");
 
 		await editor.block("photo-1").click();
-		await expect(editor.selected).toHaveText("Image");
+		await expect(editor.selected).toHaveText("Photo");
 		await expect(
 			editor.settings.getByText("Describe the photo for people"),
 		).toBeHidden();
@@ -1119,6 +1119,102 @@ test.describe("photos", () => {
 		expect(JSON.stringify(await pages.saved(pageId))).not.toMatch(
 			/"src":"[^"]/,
 		);
+	});
+
+	test.describe("empty slots", () => {
+		test.use({ seed: "photoSlots" });
+
+		test("a new Photos block asks for a photo in each slot, and clicking that text selects the photo's upload", async ({
+			pages,
+			editor,
+		}) => {
+			const pageId = await pages.create([
+				section("salon", [heading("salon-title", "Inside the salon")]),
+			]);
+			await editor.open(pageId);
+			const addPhoto = editor.canvas.getByText("Add a photo", { exact: true });
+
+			await editor.block("salon-title").click();
+			await editor.drawer
+				.getByRole("button", { name: "Add Photos", exact: true })
+				.last()
+				.click();
+			await expect(editor.selected).toHaveText("Photos");
+			await expect(addPhoto).toHaveCount(2);
+
+			await addPhoto.nth(1).click();
+			await expect(editor.selected).toHaveText("Photo");
+			await expect(
+				editor.settings.getByRole("button", { name: "Upload photo" }),
+			).toBeVisible();
+		});
+
+		test("the Photos panel lists each photo as empty or set, Add selects that photo and opens the file picker for it, and the list follows uploads and deletes", async ({
+			page,
+			pages,
+			editor,
+			org,
+		}) => {
+			const pageId = await pages.create([
+				section("salon", [heading("salon-title", "Inside the salon")]),
+			]);
+			await editor.open(pageId);
+			const stored = new RegExp(`/api/files/pages/${org.orgId}/[^/]+\\.jpg$`);
+			const list = editor.settings.getByRole("region", {
+				name: "Photos in this block",
+			});
+			const rows = list.getByRole("listitem");
+			const canvasPhoto = editor.canvas.locator(
+				'[data-puck-component^="Image-"] img',
+			);
+
+			await editor.block("salon-title").click();
+			await editor.drawer
+				.getByRole("button", { name: "Add Photos", exact: true })
+				.last()
+				.click();
+			await expect(editor.selected).toHaveText("Photos");
+			await expect(
+				list.getByText(
+					"Click a photo on the page, or pick one below, to add or change it.",
+				),
+			).toBeVisible();
+			await expect(rows).toHaveText([/^Photo 1\s*Empty/, /^Photo 2\s*Empty/]);
+
+			const chooser = page.waitForEvent("filechooser");
+			await list.getByRole("button", { name: "Add Photo 2" }).click();
+			await expect(editor.selected).toHaveText("Photo");
+			await (await chooser).setFiles({
+				name: "salon.jpg",
+				mimeType: "image/jpeg",
+				buffer: await jpeg(page, 1200, 900),
+			});
+			await expect(canvasPhoto).toHaveAttribute("src", stored);
+			await expect(canvasPhoto).toHaveCount(1);
+
+			await editor.button("Select parent block").click();
+			await expect(editor.selected).toHaveText("Photos");
+			await expect(rows).toHaveText([/^Photo 1\s*Empty/, /^Photo 2\s*Change/]);
+			await expect(rows.nth(1).locator("img")).toHaveAttribute("src", stored);
+			await expect(
+				list.getByRole("button", { name: "Change Photo 2" }),
+			).toBeVisible();
+
+			const unused = page.waitForEvent("filechooser");
+			await list.getByRole("button", { name: "Add Photo 1" }).click();
+			await unused;
+			await expect(editor.selected).toHaveText("Photo");
+			await editor.canvas
+				.getByRole("button", { name: "Delete", exact: true })
+				.click();
+			await expect(
+				editor.canvas.getByText("Add a photo", { exact: true }),
+			).toHaveCount(0);
+			await canvasPhoto.click();
+			await page.keyboard.press("Escape");
+			await expect(editor.selected).toHaveText("Photos");
+			await expect(rows).toHaveText([/^Photo 1\s*Change/]);
+		});
 	});
 });
 

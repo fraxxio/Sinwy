@@ -14,7 +14,7 @@ import { linkedPage, type NamedPage } from "./links";
 export type PublishIssue = {
 	/** The block's id, to select it in the editor. */
 	id: string;
-	/** Tells the block apart from the others, like "Image 2 in Photos" or "Heading in Find us". */
+	/** Tells the block apart from the others, like "Photo 2 in Photos" or "Heading in Find us". */
 	block: string;
 	problem: string;
 };
@@ -68,7 +68,7 @@ function shownSlots(block: BlockNode, slots: readonly string[]) {
 	);
 }
 
-/** "Image 2 in Photos": the block's label, its place among same-type siblings, and the block around it. */
+/** "Photo 2 in Photos": the block's label, its place among same-type siblings, and the block around it. */
 function nameOf(
 	block: BlockNode,
 	siblings: readonly BlockNode[],
