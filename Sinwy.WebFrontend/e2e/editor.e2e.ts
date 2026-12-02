@@ -1148,6 +1148,69 @@ test.describe("photos", () => {
 				editor.settings.getByRole("button", { name: "Upload photo" }),
 			).toBeVisible();
 		});
+
+		test("the Photos panel lists each photo as empty or set, its button selects that photo, and the list follows uploads and deletes", async ({
+			page,
+			pages,
+			editor,
+			org,
+		}) => {
+			const pageId = await pages.create([
+				section("salon", [heading("salon-title", "Inside the salon")]),
+			]);
+			await editor.open(pageId);
+			const stored = new RegExp(`/api/files/pages/${org.orgId}/[^/]+\\.jpg$`);
+			const list = editor.settings.getByRole("region", {
+				name: "Photos in this block",
+			});
+			const rows = list.getByRole("listitem");
+			const canvasPhoto = editor.canvas.locator(
+				'[data-puck-component^="Image-"] img',
+			);
+
+			await editor.block("salon-title").click();
+			await editor.drawer
+				.getByRole("button", { name: "Add Photos", exact: true })
+				.last()
+				.click();
+			await expect(editor.selected).toHaveText("Photos");
+			await expect(
+				list.getByText(
+					"Click a photo on the page, or pick one below, to add or change it.",
+				),
+			).toBeVisible();
+			await expect(rows).toHaveText([/^Photo 1\s*Empty/, /^Photo 2\s*Empty/]);
+
+			await list.getByRole("button", { name: "Add Photo 2" }).click();
+			await expect(editor.selected).toHaveText("Image");
+			await editor.settings.getByLabel("Upload photo").setInputFiles({
+				name: "salon.jpg",
+				mimeType: "image/jpeg",
+				buffer: await jpeg(page, 1200, 900),
+			});
+			await expect(canvasPhoto).toHaveAttribute("src", stored);
+
+			await editor.button("Select parent block").click();
+			await expect(editor.selected).toHaveText("Photos");
+			await expect(rows).toHaveText([/^Photo 1\s*Empty/, /^Photo 2\s*Change/]);
+			await expect(rows.nth(1).locator("img")).toHaveAttribute("src", stored);
+			await expect(
+				list.getByRole("button", { name: "Change Photo 2" }),
+			).toBeVisible();
+
+			await list.getByRole("button", { name: "Add Photo 1" }).click();
+			await expect(editor.selected).toHaveText("Image");
+			await editor.canvas
+				.getByRole("button", { name: "Delete", exact: true })
+				.click();
+			await expect(
+				editor.canvas.getByText("Add a photo", { exact: true }),
+			).toHaveCount(0);
+			await canvasPhoto.click();
+			await page.keyboard.press("Escape");
+			await expect(editor.selected).toHaveText("Photos");
+			await expect(rows).toHaveText([/^Photo 1\s*Change/]);
+		});
 	});
 });
 
