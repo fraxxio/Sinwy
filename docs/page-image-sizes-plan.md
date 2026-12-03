@@ -8,7 +8,7 @@ Run a phase with the `implementation-phase` skill. Finished phases and their log
 
 | Phase | Title | Depends on | Status | Commit |
 | --- | --- | --- | --- | --- |
-| 1 | Make and store sizes on upload | – | todo | |
+| 1 | Make and store sizes on upload | – | done | `feat(backend, shared): store WebP sizes of page images on upload` |
 | 2 | `srcset`/`sizes` on storefront images | 1 | todo | |
 | 3 | Code review and cleanup | 2 | todo | |
 
@@ -35,53 +35,12 @@ Settled with the product owner. Ask before changing any of them.
 
 Verified facts and gotchas the remaining phases rely on. Don't check them again. Each phase prunes this list when it finishes.
 
-- **`sharp` on this dev machine (NixOS):** the native build fails to load (`libstdc++.so.6: cannot open shared object file`). Installing `@img/sharp-wasm32` next to `sharp` makes sharp fall back to WebAssembly and it works (sharp 0.35.6, Bun 1.3.13). Add both to `Sinwy.Backend` `dependencies`; CI (`ubuntu-latest`) and normal Linux hosts load the native build first.
-- **Speed on WebAssembly:** a worst-case 2400×1800 noisy JPEG (3 MB) → four WebP sizes took ~850 ms total (sizes 8 KB, 71 KB, 224 KB, 785 KB). Fine for an upload; keep `sharp` work outside the organization lock in `insertPageImageWithinLimit`.
-- `sharp(...).metadata()` on non-image bytes throws `Input buffer contains unsupported image format`.
+- **`sharp` runs native only.** Its WebAssembly build writes corrupted lossy WebP, so `@img/sharp-wasm32` was removed (log, phase 1). On this NixOS machine the backend, its tests, the `dev:*` scripts (e.g. `dev:login-as`) and any sharp script need `LD_LIBRARY_PATH=$NIX_LD_LIBRARY_PATH` (README); without it they fail with `Could not load the "sharp" module`. Four sizes of a 2400 px JPEG take ~120 ms natively.
 - `fileUrl(key)` (`Sinwy.Backend/infrastructure/storage/storageClientTypes.ts`) makes absolute URLs `<origin>/api/files/<key>`; the editor stores that absolute URL as the Image `src` / Hero `image`. The storefront must derive size URLs from the src string alone (it renders on the server from stored content).
-- Local storage serves files with `Cache-Control: public, max-age=31536000, immutable` and Bun infers `Content-Type` from the extension, so `.webp` sizes need no serving change.
-- `storageClient.deletePrefix(prefix)` needs a folder path ending in `/` with no empty, `.` or `..` segment; missing is fine. The organization purge already deletes `pages/<orgId>/`, which covers the new folders.
-- The sweep (`findUnusedPageImages` in `Sinwy.Backend/modules/pages/repository.ts`) keeps an image while `strpos(page_content.content::text, key) > 0` for any of the organization's saved versions; `key` is the original's key, which the src contains, so the layout above keeps that match working.
+- Sweep and failure cleanup delete an upload's folder through `deletePageImageFiles` (`Sinwy.Backend/modules/pages/images.ts`): only a key matching `pages/<id>/<id>/<digits>.<jpg|png|webp>` deletes a folder; any other key deletes just that file. Phase 3 reviews this.
+- `pageImageSrcSet(src)` in `Sinwy.Shared/types/page/PageImages.ts` is the src → `srcset` helper for phase 2; it accepts only absolute `http(s)://<host>/api/files/pages/<org>/<upload>/<width>.<ext>` srcs. Only the backend upload test exercises it so far.
 - Where Image blocks render: page root, Section, Columns (2–4; `sm:grid-cols-2`, `lg:` up to 4) and Photos (only Images; up to four per row with `auto-fit … 1fr`, so n ≤ 4 photos each take 1/n of the row; `phoneLayout: "stack"` makes them one per row below `sm`). Hero's `image` is a full-bleed background of the page frame. The page frame is `max-w-5xl` (1024 px). Rules in `Sinwy.WebFrontend/src/shared/components/page-builder/blocks.tsx` (`COLUMNS`, `PHOTO_ROW`, `PHOTO_PHONE_LAYOUTS`, `PageFrame`); slots in `Sinwy.Shared/types/page/blocks/blocks.ts`.
 - Puck 0.24's `SlotComponent` gives a render no access to its slot's items, so a Photos render can't count its photos; that is why `sizes` come from a pre-pass over `readPageContent`'s output.
-
----
-
-## Phase 1: Make and store sizes on upload
-
-**Goal:** a page image upload stores the original plus its WebP sizes in one folder, counts all their bytes in the quota, and the sweep deletes the whole folder.
-
-**Files:**
-- `Sinwy.Backend/package.json`: add `sharp` and `@img/sharp-wasm32` (`bun add` from `Sinwy.Backend`).
-- `Sinwy.Shared/types/page/PageUrls.ts` (or a new `Sinwy.Shared/types/page/PageImages.ts` exported from the page index): `PAGE_IMAGE_WIDTHS = [320, 640, 960, 1600]`, a function for the widths made for an original of width `w`, and the key/URL shape both sides use.
-- `Sinwy.Backend/lib/image.ts`: `validateImage`, `ImageError`, `imageExtension`; add a function that decodes once and returns the displayed width and the WebP size buffers.
-- `Sinwy.Backend/modules/pages/service.ts`: `uploadPageImage` (lines ~395–431), `deleteOrganizationPageImages`.
-- `Sinwy.Backend/modules/pages/repository.ts`: `insertPageImageWithinLimit`, `pageImageBytesUsed`, `findUnusedPageImages`, `deletePageImages`.
-- `Sinwy.Backend/modules/pages/sweep.ts`: `sweepUnusedPageImages`.
-- Tests: `Sinwy.Backend/modules/pages/tests/pageImages.test.ts`, `pageImageSweep.test.ts`; purge coverage in `Sinwy.Backend/modules/organizations/tests/purge.test.ts`.
-- `docs/org-rules-map.md` around line 231 (page images quota bullet).
-
-**Steps:**
-- Decode and make the sizes before `insertPageImageWithinLimit`, so the CPU work happens outside the organization lock; the row's `bytes` is the original plus every size.
-- `store` puts the original and every size; if any put fails, or the transaction fails after storing, delete the folder with `deletePrefix` (best effort, logged as today).
-- Keep the upload response unchanged: `src` is `fileUrl(<original key>)`, `usage` includes the sizes' bytes.
-- Sweep: for a key in the new layout delete its folder with `deletePrefix`; a legacy key (`pages/<orgId>/<uuid>.<ext>`) keeps `delete(key)`. A failed delete keeps the row, as today. Put the key → "what to delete" rule in the pages module next to the key builder, not in `sweep.ts` inline.
-- Map `sharp` decode failures and the pixel limit to `ImageError` so the controller's existing `respondImageError` handles them.
-- Update `docs/org-rules-map.md`: an upload's smaller sizes count against the quota and go with it when it's swept or purged.
-
-**Tests that matter:**
-- Quota: an upload whose original fits but original + sizes would cross the limit is refused with `quota-exceeded`, and nothing is left in storage.
-- The row's `bytes` equals the summed size of every file in the folder; returned `usage.used` matches.
-- Width ladder: a 2400 px original gets 320/640/960/1600; an 800 px original gets 320/640 only; a 300 px original gets none. EXIF-rotated portrait JPEG records the displayed width.
-- Undecodable bytes with valid magic bytes → 400 `unsupported-type`; over 40 MP → 413; neither leaves files or a row.
-- Sweep deletes every file in an unused upload's folder and its row; a used upload keeps all files; a legacy flat key still sweeps.
-- Purge still removes the organization's folders.
-
-**Done when:**
-- Uploading through the editor creates `.storage/pages/<orgId>/<uuid>/` with the original and the expected `.webp` sizes, and the `page_image` row's `bytes` is their sum.
-- `bun run verify` exits 0.
-
-**Verify:** Seed an organization on a paid plan with one draft page and log in as its owner. Generate a 3000×2000 JPEG under 2 MB. In the page editor add a Photos block and upload the photo to a slot. Expect: the photo shows in the slot; one new `page_image` row (`psql service=sinwy_ro`) whose `key` ends `/<uuid>/2400.jpg`; the folder `Sinwy.Backend/.storage/pages/<orgId>/<uuid>/` holds `2400.jpg`, `320.webp`, `640.webp`, `960.webp`, `1600.webp`; `bytes` equals their summed size; the editor's storage usage rose by that amount. Fetch `/api/files/<key with 640.webp>` and expect 200 `image/webp`. Nothing is simulated.
 
 ---
 
@@ -90,11 +49,12 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 **Goal:** storefront Image blocks and Hero backgrounds offer their sizes with a `sizes` that matches where they render, so a phone loads a small file.
 
 **Files:**
-- The shared helper from phase 1 that turns a src into its `srcset` (null for legacy or foreign URLs).
+- `Sinwy.Shared/types/page/PageImages.ts`: `pageImageSrcSet` (src → `srcset`, null for legacy or foreign URLs) and `PAGE_IMAGE_WIDTHS`; add its unit tests in the web tests (Shared has no test runner).
 - `Sinwy.WebFrontend/src/shared/components/page-builder/PageDocumentView.tsx`: `PageDocumentView` (computes `readPageContent` and passes `metadata` to `Render`).
 - `Sinwy.WebFrontend/src/shared/components/page-builder/blocks.tsx`: `PageMetadata`, `pageMetadata`, `BLOCK_RENDERS.Image`, `BLOCK_RENDERS.Hero`, `COLUMNS`, `PHOTO_ROW`, `PHOTO_PHONE_LAYOUTS`, `PageFrame`.
 - Callers of `PageDocumentView`: `Sinwy.WebFrontend/src/modules/storefront/routes/$pageSlug.tsx`, `Sinwy.WebFrontend/src/modules/org-dashboard/routes/_shell.pages.$id.preview.tsx`.
 - Page editor canvas (no change expected; it renders without sizes): `Sinwy.WebFrontend/src/modules/org-dashboard/routes/_shell.pages.$id.edit.tsx`.
+- Tests: `Sinwy.WebFrontend/src/shared/tests/page-document-view.test.ts` (existing SSR tests of `PageDocumentView`).
 
 **Steps:**
 - Add a pure function that walks the `BlockNode[]` from `readPageContent` and returns block id → `sizes` for each Image and Hero, using the layout rules in the standing notes: Photos with n Images is 1/n of its container, counting only what takes a grid cell on the storefront (an empty Image renders null; check whether Puck still leaves a wrapper cell for it) (100vw below `sm` when `phoneLayout` is `stack`); Columns divide by their count at `sm`/`lg`; everything is capped at the 1024 px frame. Over-estimating by a section's padding is fine.

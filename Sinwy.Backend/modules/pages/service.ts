@@ -1,6 +1,10 @@
 import type { Membership } from "@authModule";
 import { fileUrl, storageClient } from "@backend/infrastructure/storage";
-import { imageExtension, validateImage } from "@backend/lib/image";
+import {
+	imageExtension,
+	makeWebpSizes,
+	validateImage,
+} from "@backend/lib/image";
 import { createLogger } from "@logger";
 import {
 	type ActivityActor,
@@ -24,11 +28,13 @@ import {
 	type PageStatus,
 	type PlanSlug,
 	type PublicPageDto,
+	pageImageSizeWidths,
 	pageLinksIn,
 	resolvePageLinks,
 	type SavePageContentInput,
 	type UpdatePageInput,
 } from "@sinwy/shared";
+import { newPageImageKeys } from "./images";
 import {
 	type ContentSaveCheck,
 	deletePage as deletePageRow,
@@ -392,7 +398,7 @@ export const getPublicPage = async (
 	};
 };
 
-/** Stores the image under `pages/<orgId>/` and counts it against the plan's quota. Throws `ImageError`. */
+/** Stores the image and its WebP sizes in one folder under `pages/<orgId>/` and counts them all against the plan's quota. Throws `ImageError`. */
 export const uploadPageImage = async (
 	membership: Membership,
 	file: File,
@@ -400,32 +406,49 @@ export const uploadPageImage = async (
 	if (membership.status !== "active") return fail("inactive");
 	const { organizationId } = membership;
 	const { bytes, type } = await validateImage(file);
-	const key = `pages/${organizationId}/${crypto.randomUUID()}.${imageExtension(type)}`;
+	const { width, sizes } = await makeWebpSizes(bytes, pageImageSizeWidths);
+	const keys = newPageImageKeys(organizationId, width, imageExtension(type));
+	const files = [
+		{ key: keys.key, bytes, type },
+		...sizes.map((size) => ({
+			key: keys.sizeKey(size.width),
+			bytes: size.bytes,
+			type: "image/webp",
+		})),
+	];
+	const totalBytes = files.reduce((sum, f) => sum + f.bytes.byteLength, 0);
 	const limit = limitsFor(membership.plan).pageImageBytes;
-	let stored = false;
+	let storing = false;
 	try {
 		const inserted = await insertPageImageWithinLimit(
-			{ id: crypto.randomUUID(), organizationId, key, bytes: bytes.byteLength },
+			{
+				id: crypto.randomUUID(),
+				organizationId,
+				key: keys.key,
+				bytes: totalBytes,
+			},
 			limit,
 			async () => {
-				await storageClient.put(key, bytes, type);
-				stored = true;
+				storing = true;
+				for (const f of files) await storageClient.put(f.key, f.bytes, f.type);
 			},
 		);
 		if (!inserted) return fail("quota-exceeded");
 		return {
 			ok: true,
-			data: { src: fileUrl(key), usage: { used: inserted.used, limit } },
+			data: { src: fileUrl(keys.key), usage: { used: inserted.used, limit } },
 		};
 	} catch (error) {
-		if (stored)
-			await storageClient.delete(key).catch((deleteError: unknown) => {
-				pagesLogger.warn("Failed to delete an untracked page image", {
-					organizationId,
-					key,
-					error: deleteError,
+		if (storing)
+			await storageClient
+				.deletePrefix(keys.folder)
+				.catch((deleteError: unknown) => {
+					pagesLogger.warn("Failed to delete an untracked page image", {
+						organizationId,
+						key: keys.key,
+						error: deleteError,
+					});
 				});
-			});
 		throw error;
 	}
 };

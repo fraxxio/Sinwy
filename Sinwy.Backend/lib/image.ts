@@ -1,6 +1,7 @@
 import { readFormData } from "@backend/lib/app/formData";
 import { fail } from "@backend/lib/app/respond";
 import { IMAGE_UPLOAD_LIMITS, type ImageMimeType } from "@sinwy/shared";
+import sharp from "sharp";
 
 export type ImageErrorKind = "too-large" | "unsupported-type";
 
@@ -85,4 +86,44 @@ export const validateImage = async (file: File) => {
 		);
 	}
 	return { bytes, type: file.type };
+};
+
+const MAX_PIXELS = 40_000_000;
+const WEBP_QUALITY = 80;
+
+const unreadable = () =>
+	new ImageError("unsupported-type", "Image could not be read");
+
+/** Decodes the image; returns its width as displayed (after EXIF orientation) and a WebP of each of `widthsFor(width)`. Throws `ImageError`. */
+export const makeWebpSizes = async (
+	bytes: Uint8Array,
+	widthsFor: (width: number) => readonly number[],
+) => {
+	// reads only the header, so no pixel limit is needed yet
+	const metadata = await sharp(bytes, { limitInputPixels: false })
+		.metadata()
+		.catch(() => {
+			throw unreadable();
+		});
+	if (metadata.width * metadata.height > MAX_PIXELS)
+		throw new ImageError("too-large", "Image must be 40 megapixels or smaller");
+	const { width } = metadata.autoOrient;
+	const image = sharp(bytes, { limitInputPixels: MAX_PIXELS }).autoOrient();
+	try {
+		const sizes = await Promise.all(
+			widthsFor(width).map(async (size) => ({
+				width: size,
+				bytes: new Uint8Array(
+					await image
+						.clone()
+						.resize({ width: size, withoutEnlargement: true })
+						.webp({ quality: WEBP_QUALITY })
+						.toBuffer(),
+				),
+			})),
+		);
+		return { width, sizes };
+	} catch {
+		throw unreadable();
+	}
 };
