@@ -1,11 +1,12 @@
 import type { Metadata, PuckContext, SlotComponent } from "@puckeditor/core";
-import type {
-	BLOCKS,
-	BlockType,
-	OrganizationBrandingDto,
-	PublicServiceDto,
-	RichTextField,
-	SlotField,
+import {
+	type BLOCKS,
+	type BlockType,
+	type OrganizationBrandingDto,
+	type PublicServiceDto,
+	pageImageSrcSet,
+	type RichTextField,
+	type SlotField,
 } from "@sinwy/shared";
 import { ImagePlus } from "lucide-react";
 import type { ReactNode } from "react";
@@ -24,6 +25,11 @@ export type PageMetadata = {
 	pageAddresses?: ReadonlyMap<string, string>;
 	/** Unset in the dashboard, which formats prices in the browser's locale. */
 	priceLocale?: string | undefined;
+	/**
+	 * An Image or Hero block's `sizes` by its id; set by `PageDocumentView`, unset in the editor canvas. A function because
+	 * Puck's server render copies objects in a top-level block's metadata, which turns a Map into `{}`.
+	 */
+	imageSizes?: (id: string) => string | undefined;
 };
 
 export const pageMetadata = ({
@@ -32,6 +38,7 @@ export const pageMetadata = ({
 	branding,
 	pageAddresses,
 	priceLocale,
+	imageSizes,
 }: Metadata): Required<PageMetadata> => ({
 	organizationSlug:
 		typeof organizationSlug === "string" ? organizationSlug : "",
@@ -39,7 +46,15 @@ export const pageMetadata = ({
 	branding: branding ?? null,
 	pageAddresses: pageAddresses instanceof Map ? pageAddresses : new Map(),
 	priceLocale: typeof priceLocale === "string" ? priceLocale : undefined,
+	imageSizes: typeof imageSizes === "function" ? imageSizes : () => undefined,
 });
+
+/** `srcset` and `sizes` for an image that has sizes and a known layout; none otherwise. */
+const sizedImage = (id: string, src: string, metadata: Metadata) => {
+	const sizes = pageMetadata(metadata).imageSizes(id);
+	const srcSet = sizes && pageImageSrcSet(src);
+	return srcSet ? { srcSet, sizes } : {};
+};
 
 /** The page around its blocks, in the organization's branding; the editor's canvas uses it too. */
 export function PageFrame({
@@ -245,12 +260,13 @@ export const BLOCK_RENDERS: {
 
 	RichText: ({ content }) => <div className={RICH_TEXT}>{content}</div>,
 
-	Image: ({ src, alt, aspect, puck }) => {
+	Image: ({ id, src, alt, aspect, puck }) => {
 		const safe = imageSrc(src);
 		if (!safe)
 			return puck.isEditing ? <EmptyImage className={ASPECTS[aspect]} /> : null;
 		return (
 			<img
+				{...sizedImage(id, safe, puck.metadata)}
 				src={safe}
 				alt={alt}
 				loading="lazy"
@@ -290,7 +306,7 @@ export const BLOCK_RENDERS: {
 		/>
 	),
 
-	Hero: ({ items: Items, image, align }) => {
+	Hero: ({ id, items: Items, image, align, puck }) => {
 		const src = imageSrc(image);
 		return (
 			<section
@@ -302,6 +318,7 @@ export const BLOCK_RENDERS: {
 				{src && (
 					<>
 						<img
+							{...sizedImage(id, src, puck.metadata)}
 							src={src}
 							alt=""
 							className="absolute inset-0 -z-20 size-full object-cover"
