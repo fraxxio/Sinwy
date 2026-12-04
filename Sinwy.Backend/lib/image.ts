@@ -109,9 +109,12 @@ export const makeWebpSizes = async (
 		throw new ImageError("too-large", "Image must be 40 megapixels or smaller");
 	const { width } = metadata.autoOrient;
 	const image = sharp(bytes, { limitInputPixels: MAX_PIXELS }).autoOrient();
+	const widths = widthsFor(width);
 	try {
+		// making a size decodes the whole image; with none, decode it anyway to refuse a corrupt one
+		if (widths.length === 0) await image.clone().stats();
 		const sizes = await Promise.all(
-			widthsFor(width).map(async (size) => ({
+			widths.map(async (size) => ({
 				width: size,
 				bytes: new Uint8Array(
 					await image

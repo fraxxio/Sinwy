@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { registerAuthRoutes } from "@authModule";
-import { keyFromFileUrl } from "@backend/infrastructure/storage";
+import { keyFromFileUrl, storageClient } from "@backend/infrastructure/storage";
 import createApp from "@backend/lib/app";
 import {
 	activateOrganization,
@@ -310,12 +310,19 @@ test("quota: an original that fits but whose sizes cross the limit → 409, and 
 test("undecodable bytes behind valid magic bytes → 400, over 40 megapixels → 413; nothing is written", async () => {
 	const garbage = new Uint8Array(64);
 	garbage.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-	const whole = new Uint8Array(await (await jpeg(2400, 1600)).arrayBuffer());
-	const truncated = new File([whole.subarray(0, 400)], "cut.jpg", {
-		type: "image/jpeg",
-	});
+	const truncated = async (width: number) => {
+		const whole = new Uint8Array(await (await jpeg(width, 200)).arrayBuffer());
+		return new File([whole.subarray(0, 400)], "cut.jpg", {
+			type: "image/jpeg",
+		});
+	};
 
-	for (const file of [png(garbage), truncated]) {
+	// 300 px is too narrow for any size, so nothing else decodes it
+	for (const file of [
+		png(garbage),
+		await truncated(2400),
+		await truncated(300),
+	]) {
 		const res = await upload(file);
 		expect(res.status).toBe(400);
 		expect((await body(res)).message).toBe("Image could not be read");
@@ -329,6 +336,24 @@ test("undecodable bytes behind valid magic bytes → 400, over 40 megapixels →
 		"Image must be 40 megapixels or smaller",
 	);
 
+	expect(await rowsOf(org.orgId)).toEqual([]);
+	expect(await storedFiles(org.orgId)).toEqual([]);
+});
+
+test("a size that fails to store → 500, and the files already stored and the row are gone", async () => {
+	const put = storageClient.put;
+	let calls = 0;
+	const failing = spyOn(storageClient, "put").mockImplementation((...args) =>
+		++calls === 3 ? Promise.reject(new Error("disk full")) : put(...args),
+	);
+	const consoleError = spyOn(console, "error").mockImplementation(() => {});
+	try {
+		expect((await upload(await jpeg(2400, 1600))).status).toBe(500);
+	} finally {
+		failing.mockRestore();
+		consoleError.mockRestore();
+	}
+	expect(calls).toBe(3);
 	expect(await rowsOf(org.orgId)).toEqual([]);
 	expect(await storedFiles(org.orgId)).toEqual([]);
 });

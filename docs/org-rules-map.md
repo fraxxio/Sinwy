@@ -300,7 +300,7 @@ rule in `lockedBlocksIn`),
 (`countSeatsUsed`, `withdrawInvitationOverCap`),
 `modules/auth/requireFeature.ts`,
 `modules/pages/` (`service.ts`, and `repository.ts` for the limit count, the
-served set and the image quota; `sweep.ts`), `Sinwy.Backend/jobs.ts` (the
+served set and the image quota; `images.ts` and `sweep.ts`), `Sinwy.Backend/jobs.ts` (the
 purge's page image hook), `modules/analytics/` (`range.ts` for retention, `routes.ts`
 for the advanced gate).
 

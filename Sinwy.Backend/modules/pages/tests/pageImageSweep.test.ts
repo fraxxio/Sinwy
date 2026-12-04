@@ -148,11 +148,11 @@ const storeUpload = async (organizationId: string, age: number) => {
 	return fileUrl(key);
 };
 
-test("an unused upload's whole folder goes; a used one keeps every size; a legacy file still sweeps", async () => {
+test("an unused upload's whole folder goes; a used one keeps every size; a legacy file, even one named like a width, sweeps alone", async () => {
 	const orgId = await insertOrganization("Salon");
 	const used = await storeUpload(orgId, 48 * HOUR);
 	await storeUpload(orgId, 48 * HOUR);
-	await storeImage(orgId, "legacy", 48 * HOUR);
+	await storeImage(orgId, "1000", 48 * HOUR);
 	await seedPage(orgId, [documentWith(used)]);
 
 	expect(await sweepUnusedPageImages(now)).toEqual({ deleted: 2, failed: 0 });

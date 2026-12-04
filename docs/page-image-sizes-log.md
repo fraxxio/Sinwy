@@ -77,3 +77,33 @@ Finished phases of [page-image-sizes-plan.md](page-image-sizes-plan.md), each wi
 - Shipped: `imageSizes` (`Sinwy.WebFrontend/src/shared/components/page-builder/image-sizes.ts`) walks `readPageContent`'s output and gives each Image and Hero a `sizes` with three ranges (below `sm`, `sm`, and from `lg` as fixed px in the 1024 px frame). It subtracts the storefront's narrowest gutter (32 px), Section padding, and Columns and Photos gaps. Photos counts only Images with a usable src (an empty Image renders null and Puck adds no wrapper, so it takes no cell), at most 4 per row, full width below `sm` when stacked. `PageDocumentView` passes it as `metadata.imageSizes`; `sizedImage` in `blocks.tsx` adds `srcSet`/`sizes` before `src` when both the entry and `pageImageSrcSet` exist. The editor canvas and legacy or external srcs render exactly as before. Tests: `image-sizes.test.ts` (root Image and Hero, Photos with 1/2/4/5 photos in row and stack, an empty photo, 3 Columns, a nested Section with per-block ids, the issue's 472 px tile; `pageImageSrcSet` for 2400 px, 800 px, legacy, external and root-relative srcs) and an SSR test in `page-document-view.test.ts`.
 - Differs from plan: `imageSizes` in the metadata is a lookup function, not a Map. Puck 0.24's server `Render` runs a top-level item's props, `puck.metadata` included, through its field-transform walker (`walkObject`), which copies every non-array object, so a Map reached the top-level Hero as `{}` while slot children got it intact. Sizes subtract Section padding and gaps instead of over-estimating, because the issue's tile is exactly a medium Section (64 px) with two photos and a 16 px gap: `(1024 - 64 - 16) / 2 = 472 px`, which picks 960 at DPR 2 only if the padding is counted.
 - Checked in the running app: e2e (subagent; Starter org; four photos (two 3000×2000, two 2000×3000) and a Hero uploaded through the editor and published). Phone 390×844 DPR 2, row: tiles load `320.webp`, the Hero `960.webp`, and no `.jpg` original is requested. Stacked, republished: every photo spans the width and loads `960.webp`. Desktop 1280×800 DPR 1: tiles `320.webp` (244 px), Hero `1600.webp`. A pre-phase-1 upload and an external src render a plain `src`. The editor canvas has no `srcset`. No console or server-log errors. Finding, accepted for now: `sizes` is the tile's width but tiles crop with `object-cover`, so a landscape photo in a square tile is drawn ~1.5× the tile width and upscaled up to ~1.14× (desktop: 320 in a 244 px tile; phone stack: 960 for 1074 device px). Not checked in the browser: the 472 px tile itself (its `sizes` is unit-tested; Chromium then picks 640 at DPR 1 and 960 at DPR 2), and real iOS/Android devices.
+
+## Phase 3: Code review and cleanup
+
+**Goal:** the sweep, purge and quota changes are reviewed, the plan and docs are final, and nothing temporary is left.
+
+**Files:**
+- Phase 1: `Sinwy.Backend/lib/image.ts` (`makeWebpSizes`), `Sinwy.Backend/modules/pages/images.ts` (`uploadPageImage`, `deletePageImageFiles`, sweep), the organization purge path, `Sinwy.Shared/types/page/PageImages.ts`.
+- Phase 2: `Sinwy.WebFrontend/src/shared/components/page-builder/image-sizes.ts`, `blocks.tsx` (`sizedImage`, `pageMetadata`), `PageDocumentView.tsx`.
+- `docs/org-rules-map.md`; this plan and its log.
+
+**Steps:**
+- Review phases 1–2 with focus on data deletion (sweep and failure cleanup can't delete another upload's or organization's folder; `deletePrefix` input is always a built key's folder), quota accounting (bytes counted equal bytes stored, no path stores files without a row past the cleanup), and decode safety (pixel limit, decode errors).
+- Fix confirmed findings in this phase's commit.
+- Confirm `docs/org-rules-map.md` matches the shipped behaviour.
+- Final step: stop every dev server started during the plan's work unless the user asked to keep it running, and delete temporary files the plan's work created (probe scripts, generated test photos, screenshots, browser console logs).
+
+**Tests that matter:**
+- Whatever the review finds untested on the deletion and quota paths.
+
+**Done when:**
+- Review findings are fixed or recorded as accepted in the log; `bun run verify` exits 0.
+
+**Verify:** None.
+
+### Log (2026-12-04, `fix(backend): decode narrow page images fully and test upload cleanup`)
+- Shipped: review of phases 1–2 on deletion, quota and decode safety. One fix: a photo of 320 px or narrower gets no sizes, so nothing decoded it past the header, and a corrupt body behind a valid header was stored; `makeWebpSizes` now decodes it (`stats()`) when there are no sizes. New tests: a truncated narrow JPEG → 400; a size that fails to store → 500 with no row and no files left; a legacy key named like a width (`pages/<org>/1000.png`) sweeps alone and leaves the organization's upload folders.
+- Review, no change needed: a folder is deleted only for a key matching `pages/<id>/<id>/<digits>.<jpg|png|webp>`, and the trailing `/` keeps one upload's prefix from matching another's; `deletePrefix` refuses empty, `.` and `..` segments; failure cleanup only deletes the folder `newPageImageKeys` just made; the row's `bytes` is the sum of the bytes written; a quota refusal stores nothing because `store` runs after the limit check, inside the transaction; the 40 MP check uses the header before any decode, and decoding is limited to 40 MP too.
+- Accepted: if the cleanup's `deletePrefix` fails, the files stay without a row (logged as a warning, same as before sizes). Memory use of four resizes of a 40 MP photo running at once wasn't measured.
+- Differs from plan: nothing. `docs/org-rules-map.md` already matched; it now also points to `images.ts`.
+- Checked in the running app: nothing (review phase). Dev servers from phase 2 stopped; `/tmp/sizes-e2e/`, `/tmp/sinwy-dev/` and the `.playwright-cli` page snapshots and console logs deleted (`/tmp/sizes-probe/` was already gone).

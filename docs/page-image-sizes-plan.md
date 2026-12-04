@@ -10,7 +10,7 @@ Run a phase with the `implementation-phase` skill. Finished phases and their log
 | --- | --- | --- | --- | --- |
 | 1 | Make and store sizes on upload | – | done | `feat(backend, shared): store WebP sizes of page images on upload` |
 | 2 | `srcset`/`sizes` on storefront images | 1 | done | `feat(web): give storefront page images srcset and sizes` |
-| 3 | Code review and cleanup | 2 | todo | |
+| 3 | Code review and cleanup | 2 | done | `fix(backend): decode narrow page images fully and test upload cleanup` |
 
 ## Decisions
 
@@ -33,35 +33,8 @@ Settled with the product owner. Ask before changing any of them.
 
 ## Standing notes
 
-Verified facts and gotchas the remaining phases rely on. Don't check them again. Each phase prunes this list when it finishes.
+Verified facts and gotchas for later work on page images. Don't check them again.
 
-- **`sharp` runs native only.** Its WebAssembly build writes corrupted lossy WebP, so `@img/sharp-wasm32` was removed (log, phase 1). On this NixOS machine the backend, its tests, the `dev:*` scripts (e.g. `dev:login-as`) and any sharp script need `LD_LIBRARY_PATH=$NIX_LD_LIBRARY_PATH` (README); without it they fail with `Could not load the "sharp" module`.
-- Sweep and failure cleanup delete an upload's folder through `deletePageImageFiles` (`Sinwy.Backend/modules/pages/images.ts`): only a key matching `pages/<id>/<id>/<digits>.<jpg|png|webp>` deletes a folder; any other key deletes just that file. Phase 3 reviews this.
-- **Puck's server `Render` deep-copies objects in a top-level block's `puck.metadata`** (its field-transform walker), so a `Map` arrives there as `{}` while slot children get it intact. `imageSizes` is passed as a function for that reason; `pageAddresses` (a Map) has the same exposure if a top-level block ever reads it (log, phase 2).
-- `sizes` use the tile's width, but tiles crop with `object-cover`, so a landscape photo in a square tile is upscaled up to ~1.14× (e2e finding, accepted for now; log, phase 2).
-- Dev servers started in phase 2 are still running: backend :3001 (`/tmp/sinwy-dev/server.log`), web :3000 (`/tmp/sinwy-dev/web.log`). Temp files: `/tmp/sizes-e2e/`, `/tmp/sinwy-dev/`, `/tmp/sizes-probe/`, `.playwright-cli/page-*.yml`, `.playwright-cli/console-*.log`.
-
----
-
-## Phase 3: Code review and cleanup
-
-**Goal:** the sweep, purge and quota changes are reviewed, the plan and docs are final, and nothing temporary is left.
-
-**Files:**
-- Phase 1: `Sinwy.Backend/lib/image.ts` (`makeWebpSizes`), `Sinwy.Backend/modules/pages/images.ts` (`uploadPageImage`, `deletePageImageFiles`, sweep), the organization purge path, `Sinwy.Shared/types/page/PageImages.ts`.
-- Phase 2: `Sinwy.WebFrontend/src/shared/components/page-builder/image-sizes.ts`, `blocks.tsx` (`sizedImage`, `pageMetadata`), `PageDocumentView.tsx`.
-- `docs/org-rules-map.md`; this plan and its log.
-
-**Steps:**
-- Review phases 1–2 with focus on data deletion (sweep and failure cleanup can't delete another upload's or organization's folder; `deletePrefix` input is always a built key's folder), quota accounting (bytes counted equal bytes stored, no path stores files without a row past the cleanup), and decode safety (pixel limit, decode errors).
-- Fix confirmed findings in this phase's commit.
-- Confirm `docs/org-rules-map.md` matches the shipped behaviour.
-- Final step: stop every dev server started during the plan's work unless the user asked to keep it running, and delete temporary files the plan's work created (probe scripts, generated test photos, screenshots, browser console logs).
-
-**Tests that matter:**
-- Whatever the review finds untested on the deletion and quota paths.
-
-**Done when:**
-- Review findings are fixed or recorded as accepted in the log; `bun run verify` exits 0.
-
-**Verify:** None.
+- **`sharp` runs native only.** Its WebAssembly build writes corrupted lossy WebP, so `@img/sharp-wasm32` was removed (log, phase 1). On NixOS the backend, its tests and any sharp script need `LD_LIBRARY_PATH=$NIX_LD_LIBRARY_PATH` (README).
+- **Puck's server `Render` deep-copies objects in a top-level block's `puck.metadata`**, so a `Map` arrives there as `{}`. `imageSizes` is passed as a function for that reason; `pageAddresses` (a Map) has the same exposure if a top-level block ever reads it (log, phase 2).
+- `sizes` use the tile's width, but tiles crop with `object-cover`, so a landscape photo in a square tile is upscaled up to ~1.14× (accepted; log, phase 2).
