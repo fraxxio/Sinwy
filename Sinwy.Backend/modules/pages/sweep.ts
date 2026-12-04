@@ -1,6 +1,6 @@
-import { storageClient } from "@backend/infrastructure/storage";
 import type { Job } from "@backend/lib/jobs";
 import { createLogger } from "@logger";
+import { deletePageImageFiles } from "./images";
 import { deletePageImages, findUnusedPageImages } from "./repository";
 
 const sweepLogger = createLogger("pages:sweep");
@@ -25,7 +25,7 @@ export const sweepUnusedPageImages = async (now = new Date()) => {
 		const gone: string[] = [];
 		for (const image of batch) {
 			try {
-				await storageClient.delete(image.key);
+				await deletePageImageFiles(image.key);
 				gone.push(image.id);
 			} catch (error) {
 				failed++;

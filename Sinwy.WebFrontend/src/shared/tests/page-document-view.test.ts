@@ -226,6 +226,47 @@ describe("PageDocumentView", () => {
 		expect(row).toContain("[--gap:0px]");
 	});
 
+	test("offers an uploaded photo's sizes for where it renders, and a plain src for one without sizes", () => {
+		const folder = "https://app.example/api/files/pages/org-1/upload-1";
+		const html = render(
+			doc([
+				block("Hero", { image: `${folder}/2400.jpg` }),
+				block("Photos", {
+					phoneLayout: "row",
+					gap: "medium",
+					items: [
+						block("Image", { src: `${folder}/800.png` }),
+						block("Image", {
+							src: "https://app.example/api/files/pages/org-1/legacy.jpg",
+						}),
+					],
+				}),
+			]),
+		);
+		const images = html.match(/<img [^>]*>/g) ?? [];
+
+		expect(images).toHaveLength(3);
+		expect(images[0]).toContain(
+			`srcSet="${folder}/320.webp 320w, ${folder}/640.webp 640w, ${folder}/960.webp 960w, ${folder}/1600.webp 1600w, ${folder}/2400.jpg 2400w"`,
+		);
+		expect(images[0]).toContain(
+			'sizes="(min-width: 1024px) 1024px, calc(100vw - 32px)"',
+		);
+		expect(images[0]).toContain(`src="${folder}/2400.jpg"`);
+		expect(images[1]).toContain(
+			`srcSet="${folder}/320.webp 320w, ${folder}/640.webp 640w, ${folder}/800.png 800w"`,
+		);
+		expect(images[1]).toContain(
+			'sizes="(min-width: 1024px) 504px, calc(50vw - 24px)"',
+		);
+		expect(images[1]).toContain('loading="lazy"');
+		expect(images[2]).not.toContain("srcSet");
+		expect(images[2]).not.toContain("sizes");
+		expect(images[2]).toContain(
+			'src="https://app.example/api/files/pages/org-1/legacy.jpg"',
+		);
+	});
+
 	test("Booking lists the chosen services into booking, with a main Book now button", () => {
 		const html = render(
 			doc([

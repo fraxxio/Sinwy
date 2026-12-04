@@ -233,6 +233,9 @@ Pages (every tier has them, up to a limit per organization)
     ├─ who: anyone who can edit pages; staff can't upload
     ├─ quota: Starter 100 MB, Professional 500 MB, Enterprise 2 GB; an
     │  inactive organization can't upload
+    ├─ an upload also stores smaller WebP sizes of the photo for the
+    │  storefront; they count against the quota with it and are swept and
+    │  deleted with it
     ├─ every uploaded image counts until it is swept: an image no saved
     │  version of any of the organization's pages uses is deleted once it is
     │  over a day old, so removed photos free their space within a day
@@ -297,7 +300,7 @@ rule in `lockedBlocksIn`),
 (`countSeatsUsed`, `withdrawInvitationOverCap`),
 `modules/auth/requireFeature.ts`,
 `modules/pages/` (`service.ts`, and `repository.ts` for the limit count, the
-served set and the image quota; `sweep.ts`), `Sinwy.Backend/jobs.ts` (the
+served set and the image quota; `images.ts` and `sweep.ts`), `Sinwy.Backend/jobs.ts` (the
 purge's page image hook), `modules/analytics/` (`range.ts` for retention, `routes.ts`
 for the advanced gate).
 

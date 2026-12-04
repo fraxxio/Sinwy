@@ -118,6 +118,12 @@ Export these in the shell that starts the agent only if Chromium isn't at `/run/
 | `CHROMIUM_PATH` | Chrome DevTools MCP server (`.mcp.json`) |
 | `PLAYWRIGHT_MCP_EXECUTABLE_PATH` | `bunx playwright-cli` (overrides `.playwright/cli.config.json`) |
 
+On NixOS, the backend's image library (`sharp`) needs the nix-ld libraries; without them the backend, its tests and the dev toolkit (`bun run dev:*`) fail with `Could not load the "sharp" module`. Export this in the shell that starts the agent, the backend and the tests:
+
+```bash
+export LD_LIBRARY_PATH=$NIX_LD_LIBRARY_PATH
+```
+
 Nothing else needs exporting: the backend and the dev tools read `Sinwy.Backend/.env`, `psql` reads its service file, and the remote MCP servers need no keys.
 
 ### Starting the stack

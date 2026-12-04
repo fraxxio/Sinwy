@@ -12,6 +12,7 @@ import {
 } from "@sinwy/shared";
 import type { ReactNode } from "react";
 import { BLOCK_RENDERS, PageFrame, type PageMetadata } from "./blocks";
+import { imageSizes } from "./image-sizes";
 import { puckConfigFrom } from "./puck-config";
 import { RichText } from "./rich-text";
 
@@ -92,11 +93,13 @@ export function PageDocumentView({
 	document: unknown;
 	metadata: PageMetadata;
 }) {
+	const content = readPageContent(document);
+	const sizes = imageSizes(content);
 	return (
 		<Render
 			config={config}
-			data={{ root: { props: {} }, content: readPageContent(document) }}
-			metadata={metadata}
+			data={{ root: { props: {} }, content }}
+			metadata={{ ...metadata, imageSizes: (id: string) => sizes.get(id) }}
 			fieldTransforms={FIELD_TRANSFORMS}
 		/>
 	);

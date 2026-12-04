@@ -8,6 +8,7 @@ import db from "@db";
 import { organization } from "@db/schema/organizationSchema";
 import { page, pageContent, pageImage } from "@db/schema/pageSchema";
 import { emptyPageDocument, type PageDocument } from "@sinwy/shared";
+import { Glob } from "bun";
 import { eq } from "drizzle-orm";
 import { sweepUnusedPageImages } from "../sweep";
 
@@ -23,10 +24,13 @@ beforeEach(async () => {
 	});
 });
 
-const storedFiles = (organizationId: string) =>
-	readdir(resolve(appConfig.STORAGE_LOCAL_DIR, "pages", organizationId)).catch(
-		() => [],
-	);
+/** Names in the organization's folder; with `recursive`, every file path inside it. */
+const storedFiles = (organizationId: string, recursive = false) => {
+	const dir = resolve(appConfig.STORAGE_LOCAL_DIR, "pages", organizationId);
+	if (recursive)
+		return Array.fromAsync(new Glob("**/*").scan({ cwd: dir })).catch(() => []);
+	return readdir(dir).catch(() => []);
+};
 
 const rowsOf = async (organizationId: string) =>
 	(
@@ -122,6 +126,42 @@ test("keeps images any saved version uses or that are young; deletes the rest, f
 		kept.map((n) => `${n}.png`),
 	);
 	expect(await sweepUnusedPageImages(now)).toEqual({ deleted: 0, failed: 0 });
+});
+
+/** A stored and tracked upload in its own folder: the original plus two sizes. */
+const storeUpload = async (organizationId: string, age: number) => {
+	const folder = `pages/${organizationId}/${crypto.randomUUID()}/`;
+	const key = `${folder}1000.jpg`;
+	for (const name of ["1000.jpg", "320.webp", "640.webp"])
+		await storageClient.put(
+			`${folder}${name}`,
+			new Uint8Array([1]),
+			"image/webp",
+		);
+	await db.insert(pageImage).values({
+		id: crypto.randomUUID(),
+		organizationId,
+		key,
+		bytes: 3,
+		createdAt: ago(age),
+	});
+	return fileUrl(key);
+};
+
+test("an unused upload's whole folder goes; a used one keeps every size; a legacy file, even one named like a width, sweeps alone", async () => {
+	const orgId = await insertOrganization("Salon");
+	const used = await storeUpload(orgId, 48 * HOUR);
+	await storeUpload(orgId, 48 * HOUR);
+	await storeImage(orgId, "1000", 48 * HOUR);
+	await seedPage(orgId, [documentWith(used)]);
+
+	expect(await sweepUnusedPageImages(now)).toEqual({ deleted: 2, failed: 0 });
+
+	const usedFolder = used.split("/").at(-2);
+	expect((await storedFiles(orgId, true)).sort()).toEqual(
+		["1000.jpg", "320.webp", "640.webp"].map((n) => `${usedFolder}/${n}`),
+	);
+	expect(await rowsOf(orgId)).toEqual(["1000.jpg"]);
 });
 
 test("a deleted page's images are swept; another organization's page doesn't protect them", async () => {

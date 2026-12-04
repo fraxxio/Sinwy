@@ -86,7 +86,7 @@ test("deletes exactly the orgs past their retention, with their logo; a second r
 
 test("with the app's hooks, a purged org's page images go with it; another org's stay", async () => {
 	const logoKey = "logos/expired/logo.png";
-	const imageKeys = ["a.png", "b.jpg"];
+	const imageKeys = ["a.png", "b.jpg", "upload/1000.jpg", "upload/320.webp"];
 	await storageClient.put(logoKey, new Uint8Array([1]), "image/png");
 	const expired = await seedOrganization("Expired", {
 		deletionScheduledAt: ago(31 * DAY),
