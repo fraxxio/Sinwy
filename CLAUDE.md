@@ -34,6 +34,8 @@ Sinwy/
 
 `docs/org-rules-map.md` is the reference for organization and billing behaviour (states, slots, plans, transfers, deletion); update it with any change to those rules.
 
+`docs/dependency-patches.md` holds the rules for patching a dependency and the log of every patch; follow it before patching a package and when upgrading a patched one.
+
 `Sinwy.*` workspaces are declared in the root `package.json`. Shared code lives in `@sinwy/shared` (imported by the other projects as a workspace dep).
 
 ## Backend Architecture
