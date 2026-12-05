@@ -154,7 +154,7 @@ Run the two servers as separate long-running processes, each with its output in 
 - uploading a photo from the device into an Image and a Photos row, Publish waiting for an upload, Back asking while one runs, and a photo that finishes after its section was deleted coming back with Undo and Retry;
 - the locked Booking tile on Starter.
 
-It checks the saved document through the API. It isn't part of `bun run verify`. **Run it before any `@puckeditor/core` upgrade, and upgrade only if it passes.** Failure traces are written to `.playwright-cli/editor-e2e/results/`.
+It checks the saved document through the API. It isn't part of `bun run verify`. **Run it before any `@puckeditor/core` upgrade, and upgrade only if it passes. Redo its patch as `docs/dependency-patches.md` says.** Failure traces are written to `.playwright-cli/editor-e2e/results/`.
 
 ## Common Scripts
 
