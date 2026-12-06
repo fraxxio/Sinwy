@@ -108,6 +108,31 @@ export const editorFor = (page: Page, org: SeededOrg) => {
 			await page.keyboard.type(text);
 		},
 
+		/**
+		 * Starts recording what the live regions announce and returns a reader for it. dnd-kit announces drags in the
+		 * host document, not in the canvas.
+		 */
+		recordAnnouncements: async () => {
+			await page.evaluate(() => {
+				const said: string[] = [];
+				Object.assign(window, { announced: said });
+				new MutationObserver(() => {
+					for (const region of document.querySelectorAll("[aria-live]")) {
+						const text = region.textContent?.trim();
+						if (text && !said.includes(text)) said.push(text);
+					}
+				}).observe(document.body, {
+					subtree: true,
+					childList: true,
+					characterData: true,
+				});
+			});
+			return () =>
+				page.evaluate(
+					() => (window as unknown as { announced: string[] }).announced,
+				);
+		},
+
 		/** Saves at once with the shortcut and waits until everything is saved. */
 		save: async () => {
 			await page.keyboard.press("ControlOrMeta+s");
@@ -138,6 +163,16 @@ export const drag = async (page: Page, from: Locator, to: Point) => {
 	await page.mouse.move(start.x + 10, start.y + 10, { steps: 5 });
 	await page.mouse.move(to.x, to.y, { steps: 20 });
 	await page.mouse.move(to.x + 2, to.y + 2, { steps: 2 });
+	await page.mouse.up();
+};
+
+/** A mouse press on the middle of `target`, held for `ms` without moving. */
+export const press = async (page: Page, target: Locator, ms: number) => {
+	await target.scrollIntoViewIfNeeded();
+	const at = await centre(target);
+	await page.mouse.move(at.x, at.y);
+	await page.mouse.down();
+	await page.waitForTimeout(ms);
 	await page.mouse.up();
 };
 

@@ -29,6 +29,8 @@ export type Stack = {
 	/** Button links; holds services and a second live page. */
 	links: SeededOrg;
 	deleting: SeededOrg;
+	/** Clicks and presses that must select without recording anything. */
+	clicks: SeededOrg;
 	richText: SeededOrg;
 	starter: SeededOrg;
 };

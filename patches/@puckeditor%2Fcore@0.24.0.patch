@@ -1,0 +1,63 @@
+diff --git a/dist/chunk-DQXMVPVM.mjs b/dist/chunk-DQXMVPVM.mjs
+index 5f8d0a72dbd8006fe25155b7668b9bd9b23daf29..e64b8fda309c02bfc6ecb3fc6ad4825e32152ceb 100644
+--- a/dist/chunk-DQXMVPVM.mjs
++++ b/dist/chunk-DQXMVPVM.mjs
+@@ -645,7 +645,6 @@ var touchDefault = [
+   new Delay({ value: 200, tolerance: 10 })
+ ];
+ var otherDefault = [
+-  new Delay({ value: 200, tolerance: 10 }),
+   new Distance({ value: 5 })
+ ];
+ var useSensors = ({
+@@ -5199,7 +5198,7 @@ var DragDropContextClient = ({
+                 }
+                 playCommitFlip == null ? void 0 : playCommitFlip();
+               }
+-              const movedToNewPosition = ((_c = initialSelector.current) == null ? void 0 : _c.zone) !== (thisPreview == null ? void 0 : thisPreview.zone) || ((_d = initialSelector.current) == null ? void 0 : _d.index) !== commitIndex;
++              const movedToNewPosition = thisPreview != null && (((_c = initialSelector.current) == null ? void 0 : _c.zone) !== (thisPreview == null ? void 0 : thisPreview.zone) || ((_d = initialSelector.current) == null ? void 0 : _d.index) !== commitIndex);
+               dispatch({
+                 type: "setUi",
+                 ui: {
+diff --git a/dist/index.js b/dist/index.js
+index f3bb40f152ea2a864ccd7440b07ab9359cd8b7f0..4ff5ecd94ae3ee634944e6f35413274aaf513403 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -6220,7 +6220,6 @@ var touchDefault = [
+   new Delay({ value: 200, tolerance: 10 })
+ ];
+ var otherDefault = [
+-  new Delay({ value: 200, tolerance: 10 }),
+   new Distance({ value: 5 })
+ ];
+ var useSensors = ({
+@@ -13001,7 +13000,7 @@ var DragDropContextClient = ({
+                 }
+                 playCommitFlip == null ? void 0 : playCommitFlip();
+               }
+-              const movedToNewPosition = ((_c = initialSelector.current) == null ? void 0 : _c.zone) !== (thisPreview == null ? void 0 : thisPreview.zone) || ((_d = initialSelector.current) == null ? void 0 : _d.index) !== commitIndex;
++              const movedToNewPosition = thisPreview != null && (((_c = initialSelector.current) == null ? void 0 : _c.zone) !== (thisPreview == null ? void 0 : thisPreview.zone) || ((_d = initialSelector.current) == null ? void 0 : _d.index) !== commitIndex);
+               dispatch({
+                 type: "setUi",
+                 ui: {
+diff --git a/dist/no-external.js b/dist/no-external.js
+index e33b7e46f00520763b2dde0454001c6c89cc9409..1cf61ee22ae85c47999424052ea87878f5490971 100644
+--- a/dist/no-external.js
++++ b/dist/no-external.js
+@@ -6220,7 +6220,6 @@ var touchDefault = [
+   new Delay({ value: 200, tolerance: 10 })
+ ];
+ var otherDefault = [
+-  new Delay({ value: 200, tolerance: 10 }),
+   new Distance({ value: 5 })
+ ];
+ var useSensors = ({
+@@ -13001,7 +13000,7 @@ var DragDropContextClient = ({
+                 }
+                 playCommitFlip == null ? void 0 : playCommitFlip();
+               }
+-              const movedToNewPosition = ((_c = initialSelector.current) == null ? void 0 : _c.zone) !== (thisPreview == null ? void 0 : thisPreview.zone) || ((_d = initialSelector.current) == null ? void 0 : _d.index) !== commitIndex;
++              const movedToNewPosition = thisPreview != null && (((_c = initialSelector.current) == null ? void 0 : _c.zone) !== (thisPreview == null ? void 0 : thisPreview.zone) || ((_d = initialSelector.current) == null ? void 0 : _d.index) !== commitIndex);
+               dispatch({
+                 type: "setUi",
+                 ui: {

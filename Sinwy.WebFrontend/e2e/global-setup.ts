@@ -79,9 +79,11 @@ export default async function globalSetup() {
 		photoSlots,
 		links,
 		deleting,
+		clicks,
 		richText,
 		starter,
 	] = await Promise.all([
+		seedOrg("pro-org"),
 		seedOrg("pro-org"),
 		seedOrg("pro-org"),
 		seedOrg("pro-org"),
@@ -100,6 +102,7 @@ export default async function globalSetup() {
 		photoSlots,
 		links,
 		deleting,
+		clicks,
 		richText,
 		starter,
 	};
