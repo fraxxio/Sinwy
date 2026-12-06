@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import type { PageDetailDto } from "@sinwy/shared";
 import {
 	type Block,
@@ -8,6 +8,7 @@ import {
 	expect,
 	heading,
 	outline,
+	press,
 	richText,
 	section,
 	test,
@@ -509,6 +510,136 @@ test.describe("rich text", () => {
 	});
 });
 
+test.describe("clicking", () => {
+	test.use({ seed: "clicks" });
+
+	const photo = (id: string, src: string): Block => ({
+		type: "Image",
+		props: { id, src, alt: "", aspect: "square" },
+	});
+	const clickPage = () => [
+		section("intro", [
+			heading("intro-title", "Welcome in"),
+			photo("intro-photo", "/logo512.png"),
+		]),
+		section("gallery", [
+			{
+				type: "Photos",
+				props: {
+					id: "gallery-photos",
+					gap: "medium",
+					phoneLayout: "stack",
+					items: [photo("gallery-1", "/logo512.png"), photo("gallery-2", "")],
+				},
+			},
+		]),
+	];
+
+	test("a press released just as a drag would start selects the Photo and records nothing", async ({
+		page,
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create(clickPage());
+		await editor.open(pageId);
+		const announced = await editor.recordAnnouncements();
+
+		for (let n = 0; n < 5; n++) {
+			await editor.select("intro-title");
+			await expect(editor.selected).toHaveText("Heading");
+			await press(page, editor.block("intro-photo"), 200);
+			await expect(editor.selected).toHaveText("Photo");
+			await expect(editor.button("Undo")).toBeDisabled();
+		}
+		expect((await announced()).join("\n")).not.toContain("was dropped");
+	});
+
+	test("a press held without moving selects the block, drags nothing and saves nothing", async ({
+		page,
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create(clickPage());
+		await editor.open(pageId);
+		const version = (await pages.detail(pageId)).latestVersion.version;
+		const announced = await editor.recordAnnouncements();
+
+		await editor.block("intro-title").click();
+		await press(page, editor.block("intro-photo"), 300);
+		await expect(editor.selected).toHaveText("Photo");
+		await expect(editor.button("Undo")).toBeDisabled();
+		const said = (await announced()).join("\n");
+		expect(said).not.toContain("Picked up");
+		expect(said).not.toContain("was dropped");
+		await expect(editor.status).toHaveText("Saved");
+		expect((await pages.detail(pageId)).latestVersion.version).toBe(version);
+	});
+
+	test("Select parent block and a click back on the child record nothing", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create(clickPage());
+		await editor.open(pageId);
+
+		await editor.block("intro-photo").click();
+		await expect(editor.selected).toHaveText("Photo");
+		await editor.button("Select parent block").click();
+		await expect(editor.selected).toHaveText("Section");
+		await editor.block("intro-photo").click();
+		await expect(editor.selected).toHaveText("Photo");
+		await expect(editor.button("Undo")).toBeDisabled();
+	});
+
+	test("selecting blocks through Layers records nothing", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create(clickPage());
+		await editor.open(pageId);
+		await editor.drawer.getByRole("tab", { name: "Layers" }).click();
+		const layers = editor.drawer.getByRole("tabpanel", { name: "Layers" });
+		const layer = (name: string) => layers.getByText(name, { exact: true });
+		const expand = () =>
+			layers
+				.getByRole("button", { name: "Expand", exact: true })
+				.first()
+				.click();
+		const pick = async (row: Locator, label: string) => {
+			await row.click();
+			await expect(editor.selected).toHaveText(label);
+		};
+
+		await pick(layer("Section").first(), "Section");
+		await expand();
+		await pick(layer("Heading"), "Heading");
+		await pick(layer("Photo").first(), "Photo");
+		await pick(layer("Section").last(), "Section");
+		await expand();
+		await pick(layer("Photos"), "Photos");
+		await expand();
+		await pick(layer("Photo").last(), "Photo");
+		await expect(editor.button("Undo")).toBeDisabled();
+	});
+
+	test("a click on an empty photo slot selects it and records nothing", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create(clickPage());
+		await editor.open(pageId);
+		const announced = await editor.recordAnnouncements();
+
+		await editor.canvas.getByText("Add a photo", { exact: true }).click();
+		await expect(editor.selected).toHaveText("Photo");
+		await expect(
+			editor.settings.getByRole("button", { name: "Upload photo" }),
+		).toBeVisible();
+		await expect(editor.button("Undo")).toBeDisabled();
+		expect((await announced()).join("\n")).not.toContain("was dropped");
+	});
+});
+
 test.describe("on Starter", () => {
 	test.use({ seed: "starter" });
 
@@ -937,7 +1068,9 @@ test.describe("photos", () => {
 			},
 		]);
 		await editor.open(pageId);
-		const stored = new RegExp(`/api/files/pages/${org.orgId}/[^/]+\\.jpg$`);
+		const stored = new RegExp(
+			`/api/files/pages/${org.orgId}/[^/]+/\\d+\\.jpg$`,
+		);
 		const photo = editor.block("photo-1").locator("img");
 		const shape = editor.settings.getByRole("combobox", { name: "Shape" });
 		const fileInput = editor.settings.getByLabel("Upload photo");
@@ -1037,7 +1170,9 @@ test.describe("photos", () => {
 		const detail = await pages.detail(pageId);
 		expect(detail.publishedVersion).toBe(detail.latestVersion.version);
 		expect(JSON.stringify(detail.latestVersion.content.data)).toMatch(
-			new RegExp(`"src":"[^"]*/api/files/pages/${org.orgId}/[^/"]+\\.jpg"`),
+			new RegExp(
+				`"src":"[^"]*/api/files/pages/${org.orgId}/[^/"]+/\\d+\\.jpg"`,
+			),
 		);
 	});
 
@@ -1076,7 +1211,9 @@ test.describe("photos", () => {
 		await expect
 			.poll(async () => JSON.stringify(await pages.saved(pageId)))
 			.toMatch(
-				new RegExp(`"src":"[^"]*/api/files/pages/${org.orgId}/[^/"]+\\.jpg"`),
+				new RegExp(
+					`"src":"[^"]*/api/files/pages/${org.orgId}/[^/"]+/\\d+\\.jpg"`,
+				),
 			);
 	});
 
@@ -1159,7 +1296,9 @@ test.describe("photos", () => {
 				section("salon", [heading("salon-title", "Inside the salon")]),
 			]);
 			await editor.open(pageId);
-			const stored = new RegExp(`/api/files/pages/${org.orgId}/[^/]+\\.jpg$`);
+			const stored = new RegExp(
+				`/api/files/pages/${org.orgId}/[^/]+/\\d+\\.jpg$`,
+			);
 			const list = editor.settings.getByRole("region", {
 				name: "Photos in this block",
 			});

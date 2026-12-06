@@ -62,5 +62,8 @@
 	},
 	"peerDependencies": {
 		"typescript": "6.0.3"
+	},
+	"patchedDependencies": {
+		"@puckeditor/core@0.24.0": "patches/@puckeditor%2Fcore@0.24.0.patch"
 	}
 }

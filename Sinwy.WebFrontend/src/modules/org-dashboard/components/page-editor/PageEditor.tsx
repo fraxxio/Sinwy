@@ -41,6 +41,7 @@ const OVERRIDES: Partial<Overrides> = {
 };
 
 /** With the handle on, a selected Text block's body press goes to its inline editor and the handle moves it. */
+// A mouse press starts a drag only once the pointer moves: patches/@puckeditor%2Fcore@0.24.0.patch
 const DND = { enableDragHandle: true };
 
 export function PageEditor({
