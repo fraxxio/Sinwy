@@ -9,7 +9,7 @@ Run a phase with the `implementation-phase` skill. Finished phases and their log
 | Phase | Title | Depends on | Status | Commit |
 | --- | --- | --- | --- | --- |
 | 1 | Rules and log for dependency patches | – | done | `docs: add rules and log for dependency patches` |
-| 2 | Reproduce and find what records the Undo entry (research only) | – | todo | |
+| 2 | Reproduce and find what records the Undo entry (research only) | – | done | `docs: find what turns a click into a drop in the page editor` |
 | 3 | Patch Puck's drag start and lock it with e2e tests | 1, 2 | todo | |
 
 ## Decisions
@@ -35,51 +35,18 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 - **`otherDefault` is defined in three built files** under `node_modules/.bun/@puckeditor+core@0.24.0+779998233f5107a2/node_modules/@puckeditor/core/dist/`: `chunk-DQXMVPVM.mjs:647` (ESM, what Vite loads), `index.js:6222` and `no-external.js:6222` (CJS). Patch all three.
 - **0.24.2 is the latest release (2026-12-05) and has the same `otherDefault`**, in `chunk-EZWWOJVC.mjs`. Chunk file names change on every release, so a patch never carries over to an upgrade and has to be made again.
 - **Puck's `dnd` prop** (`DndConfig`) accepts only `disableAutoScroll`, `disableOutlineDrag`, `enableDragHandle` and `behavior`. It has no way to set activation constraints. The app passes `{ enableDragHandle: true }` (`PageEditor.tsx`, `DND`).
-- **The announcement text** comes from `@dnd-kit/dom` 0.4.0's default `Accessibility` announcements; Puck passes `defaultPreset.plugins` unchanged. "Draggable item X was dropped." (no "over droppable target", no "cancelled") means the drag ended uncancelled with no target.
-- **Puck's drop commit** (`DragDropContext` `onDragEnd`, `chunk-DQXMVPVM.mjs` ~5133–5220). If the drag isn't cancelled and the target isn't `void`, it commits the preview: `moveComponent` dispatches `move` with `recordHistory: false`, then runs `resolveAndReplaceData(…, "move")`. Then a `setUi` runs with `recordHistory: movedToNewPosition`. `moveAction` returns the state unchanged when source equals destination. `resolveAndReplaceData` dispatches `replace`, which is recorded by default, only when `resolveComponentData` reports `didChange`. No block config in the app defines `resolveData`.
-- **Puck history.** `record` is debounced 250 ms. `setUi`, `set`, `setData`, `registerZone` and `unregisterZone` are recorded only when `recordHistory: true`. `hasPast` is `index > 0`. Other app code that dispatches on a selection change: `KeepUiOnHistory` and `ForgetFieldFocusOnSelect` in `EditorLayout.tsx`, and `blockActions().selectParent` and `show` in `use-block-actions.ts` (a plain `setUi`).
+- **The cause (reproduced in Phase 2).** The mouse `Delay` (200 ms) starts the drag with no pointermove. A release in the next ~0–15 ms ends the drag before dnd-kit has a target or Puck has a preview. `onDragEnd` then computes `movedToNewPosition` as `initialSelector.zone !== thisPreview?.zone`, which is true when `thisPreview` is null. So its last `setUi` (`itemSelector`, `isDragging`) goes out with `recordHistory: true`. No `move` runs, data identity doesn't change, and history goes to index 1, which turns Undo on. The host document's live region says "Draggable item X was dropped." with no "Picked up". See the Phase 2 log.
+- **What doesn't record anything:**
+  - a press held 220 ms or more: it drags onto itself ("… was dropped over droppable target X") and the `move` goes to the same index;
+  - quick clicks, including with CPU throttling ×6–×50;
+  - "Select parent block", Layers rows, and clicks on the empty photo slot;
+  - quick 6–12 px moves, because distance activation always finds a target.
+  None of the app's own `setUi` dispatches records anything.
+- **No save fires in any of these cases.** The data never changes, so autosave sends nothing. Only Undo and the announcement are wrong.
+- **`movedToNewPosition`** is at `chunk-DQXMVPVM.mjs:5202`, `index.js:13004` and `no-external.js:13004`.
 - **`bun patch`.** `bun patch <pkg>` makes an editable copy in `node_modules`. `bun patch --commit <pkg>` writes `patches/<pkg>@<version>.patch` and adds `patchedDependencies` (keyed by exact version) to the root `package.json` and the lockfile. Bun reads `patchedDependencies` only from the root `package.json`. If the patch doesn't apply, the commit fails and changes nothing; `--dry-run` runs the checks without writing anything.
 - **`bun run verify` on this NixOS box:** server tests fail with sharp `ERR_DLOPEN_FAILED: libstdc++.so.6` unless a 64-bit `gcc-*-lib/lib` from `/nix/store` is put on `LD_LIBRARY_PATH` (some store copies are 32-bit). See the Phase 1 log.
 - **Editor e2e spec.** `bun run test:editor` runs `Sinwy.WebFrontend/e2e/editor.e2e.ts` against the running stack; it isn't part of `bun run verify`. `README.md` § "Page editor spec" lists what the spec covers. In `e2e/editor-fixtures.ts`: `drag()` moves 10 px first, then in steps; `editor.select(id)` clicks at (6, 6); `editor.button("Undo")` and `editor.status` are ready to use. Seeds per describe block are set with `test.use({ seed })` (`photoSlots` has empty photo slots).
-
----
-
-## Phase 2: Reproduce and find what records the Undo entry (research only)
-
-**Goal:** Know which actions turn a click into a drop and what dispatch records the Undo entry and triggers a save, written into Standing notes.
-
-**Files:** `Sinwy.WebFrontend/e2e/editor-fixtures.ts`, `Sinwy.WebFrontend/e2e/editor.e2e.ts` (patterns to copy into a scratch spec), `Sinwy.WebFrontend/src/modules/org-dashboard/components/page-editor/PageEditor.tsx` (`onAction={reportDelete}`, the place for a temporary action logger), `EditorLayout.tsx` (`KeepUiOnHistory`, `ForgetFieldFocusOnSelect`), `use-block-actions.ts` (`selectParent`, `show`), `PhotoSlots.tsx`. Puck: the lines in Standing notes.
-
-**Steps:**
-- Start the stack as in `README.md` § AI Agents.
-- Write a throwaway spec (not committed) using the editor fixtures: a page with a Section holding a Heading and an Image, and a Photos block with two Images, one of them empty.
-- Instrument temporarily, without committing:
-  - log every Puck action type with `recordHistory` and whether `data` changed identity;
-  - log the `aria-live` region's text, in both the host and the canvas documents;
-  - log the `history.index` and `histories.length` changes;
-  - log the autosave PUTs.
-- Run each scenario and watch Undo, the live region and saves:
-  - a quick click on a block;
-  - a press held 300 ms without moving;
-  - "Select parent block" then a click on a child Image;
-  - a selection through Layers;
-  - a click on an empty photo slot in the canvas;
-  - a click on a block while the main thread is busy. Simulate this by a press held past 200 ms or with CPU throttling via `page.context().newCDPSession` and `Emulation.setCPUThrottlingRate`.
-- Answer these in Standing notes, replacing the guesses:
-  - Does a press held 200 ms or more cause every occurrence?
-  - Which action records the history entry: a `move` to a different index or zone, a `replace` from `resolveAndReplaceData`, or one of our `setUi` effects?
-  - Does a save fire?
-  - Can a quick click with no throttling reproduce it at all?
-- If something other than the drag records the entry, add its fix as a step in Phase 3, with the file and function.
-- Remove the instrumentation and the scratch spec. This commit changes only this plan and the log.
-
-**Tests that matter:** None (research). The scenarios that reproduce become Phase 3's e2e tests.
-
-**Done when:**
-- Standing notes name the trigger and the recording dispatch, each backed by a logged run.
-- Phase 3's steps cover every cause that was found.
-
-**Verify:** None.
 
 ---
 
@@ -89,37 +56,43 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 
 **Files:**
 - Root `package.json` (`patchedDependencies`), `patches/` (new), `bun.lock`.
-- The three Puck dist files in Standing notes.
+- The three Puck dist files in Standing notes: `otherDefault` and `movedToNewPosition`.
 - `Sinwy.WebFrontend/src/modules/org-dashboard/components/page-editor/PageEditor.tsx` (`DND`: the comment pointing to the patch).
-- `Sinwy.WebFrontend/e2e/editor.e2e.ts` and `editor-fixtures.ts`.
+- `Sinwy.WebFrontend/e2e/editor.e2e.ts` and `editor-fixtures.ts`: a press helper (mouse down at the block's centre, wait, up) and a reader for the host document's `aria-live` text. dnd-kit's live region is in the host, not the canvas.
 - `README.md` § "Page editor spec" list.
 - `docs/dependency-patches.md` (first log entry).
-- Any files Phase 2 adds.
 
 **Steps:**
 - Follow `docs/dependency-patches.md`: spawn the upstream-research subagent for `@puckeditor/core`. Its question: a mouse press starts a drag after a 200 ms delay without movement; is there a configurable or changed activation, an issue or a PR? If a release fixes it, upgrade instead and skip the patch.
 - **The patch.** In all three built files, `otherDefault` becomes distance-only (`Distance({ value: 5 })`), so mouse and pen start a drag only on movement. Leave `touchDefault` and the handle's `Distance({ value: 5 })` unchanged. Commit it with `bun patch --commit @puckeditor/core`.
+- **The no-preview guard.** In the same patch and all three files, `movedToNewPosition` is false when `thisPreview` is null: with no preview, nothing moved. This covers touch, which keeps its 200 ms delay and can hit the same window.
 - Make sure the patch reaches the running app: restart the dev server and clear Vite's dependency cache if pre-bundled Puck is stale. Check that the served module has the change.
 - Add the one-line comment at `DND` in `PageEditor.tsx` naming the patch file.
-- Apply any additional fix Phase 2 found.
-- Draft the upstream issue (problem, repro, proposed fix: make activation constraints configurable through `DndConfig`, or make mouse distance-only). Show it to the user and post only on approval. Put the link, or "not posted", in the log.
+- Write the two press tests first and run them before the patch is applied, to see them fail.
+- Draft the upstream issue. Cover the problem, the repro (release right at the 200 ms activation) and the null-`thisPreview` cause in `onDragEnd`. Propose two fixes: guard `movedToNewPosition`, and make activation constraints configurable through `DndConfig` or make mouse distance-only. Show it to the user and post only on approval. Put the link, or "not posted", in the log.
 - Add the log entry to `docs/dependency-patches.md` with the upstream links the subagent found.
 - Add the new tests to the README spec list.
 
 **Tests that matter (e2e, `editor.e2e.ts`; each starts on a freshly opened page with Undo disabled and status "Saved"):**
+- **Release at activation:** five presses on an Image's body, each held 200 ms without moving, then released.
+  - After each press, the Image is selected and Undo stays disabled.
+  - The live region never says "was dropped".
+
+  Before the patch, about 4 in 5 such presses turned Undo on (Phase 2 log).
 - **Held press:** mouse down on a block's body for 300 ms without moving, then up.
   - The block is selected and Undo stays disabled.
+  - The live region never says "Picked up" or "was dropped". Before the patch this always dragged onto itself.
   - No save goes out; the saved version is unchanged through `pages.saved`.
-  - The `aria-live` region never contains "was dropped".
 
-  This test also fails if the patch stops applying.
+  Both press tests fail if the patch stops applying.
+- The next three never reproduced in Phase 2. They guard against regressions and pass before the patch.
 - **Select parent block:** select an Image inside a Section, click "Select parent block", then click the Image again. Undo stays disabled.
 - **Layers:** select blocks through the Layers tab. Undo stays disabled.
 - **Empty photo slot:** click an empty photo slot in the canvas. Undo stays disabled and nothing is announced as dropped.
 - **Existing drag tests still pass:** dragging a drawer card, and moving a block by its handle and by its body.
 
 **Done when:**
-- Every scenario Phase 2 reproduced now leaves Undo disabled and saves nothing.
+- Presses released at the 200 ms activation and presses held longer leave Undo disabled and announce no drop.
 - `bun run verify` and `bun run test:editor` pass.
 - The patch is logged with its upstream links.
 - Issue #89's scope boxes are met.
@@ -128,7 +101,10 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 - **Seed:** a Professional org whose page has a Section (Heading and Image) and a Photos block with two Images, one empty. Use the e2e-test skill seeding. Nothing is simulated beyond its usual local email and Polar.
 - **Flow and expected results:**
   1. Open the page in the editor. Undo is disabled and the status shows "Saved".
-  2. Click the Heading, then press and hold the mouse on the Image for about half a second and release. The Image is selected; Undo stays disabled; there is no new page version row in the DB and no save request.
+  2. Click the Heading, then press and hold the mouse on the Image for about half a second and release.
+     - The Image is selected and Undo stays disabled.
+     - There is no new page version row in the DB and no save request.
+     - Then press the Image five times, holding each for 200 ms. Use `run-code` with `mouse.down`, `waitForTimeout(200)` and `mouse.up`. Undo stays disabled.
   3. Click "Select parent block", then click the Image. The Section is selected, then the Image; Undo stays disabled.
   4. Open Layers and click each block's row. Each block is selected in turn; Undo stays disabled.
   5. Click the empty photo slot. It is selected; Undo stays disabled.
