@@ -610,11 +610,11 @@ test.describe("clicking", () => {
 			await expect(editor.selected).toHaveText(label);
 		};
 
-		await pick(layer("Section").first(), "Section");
+		await pick(layer("Section · Welcome in"), "Section");
 		await expand();
-		await pick(layer("Heading"), "Heading");
-		await pick(layer("Photo").first(), "Photo");
-		await pick(layer("Section").last(), "Section");
+		await pick(layer("Heading in Welcome in"), "Heading");
+		await pick(layer("Photo in Welcome in"), "Photo");
+		await pick(layer("Section"), "Section");
 		await expand();
 		await pick(layer("Photos"), "Photos");
 		await expand();
@@ -637,6 +637,91 @@ test.describe("clicking", () => {
 		).toBeVisible();
 		await expect(editor.button("Undo")).toBeDisabled();
 		expect((await announced()).join("\n")).not.toContain("was dropped");
+	});
+});
+
+test.describe("layers", () => {
+	test.use({ seed: "layers" });
+
+	test("Layers rows carry the canvas names, follow a heading edit, and a row found by name drags and saves", async ({
+		page,
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create([
+			section("welcome", [
+				heading("welcome-title", "Welcome"),
+				richText("welcome-text", "Come in"),
+			]),
+			section("find-us", [
+				heading("find-us-title", "Find us"),
+				{
+					type: "Image",
+					props: {
+						id: "find-us-photo",
+						src: "/logo512.png",
+						alt: "",
+						aspect: "square",
+					},
+				},
+			]),
+			section("hours", [richText("hours-text", "Open daily")]),
+		]);
+		await editor.open(pageId);
+		await editor.drawer.getByRole("tab", { name: "Layers" }).click();
+		const layers = editor.drawer.getByRole("tabpanel", { name: "Layers" });
+		const row = (id: string) =>
+			layers.locator(`li[data-puck-layer-tree-id="${id}"]`);
+		const name = (id: string) => row(id).locator(":scope > div").first();
+		const topRows = layers
+			.getByRole("list")
+			.first()
+			.locator(":scope > li > div:first-child");
+
+		await expect(topRows).toHaveText([
+			"Section · Welcome",
+			"Section · Find us",
+			"Section",
+		]);
+		await row("find-us")
+			.getByRole("button", { name: "Expand", exact: true })
+			.click();
+		await expect(name("find-us-title")).toHaveText("Heading in Find us");
+
+		await name("find-us-title").click();
+		await expect(editor.selected).toHaveText("Heading");
+		await editor.settings.getByLabel("Text", { exact: true }).fill("Visit us");
+		await expect(name("find-us")).toHaveText("Section · Visit us");
+		await expect(name("find-us-title")).toHaveText("Heading in Visit us");
+
+		await row("find-us")
+			.getByRole("button", { name: "Collapse", exact: true })
+			.click();
+		const target = await name("welcome").boundingBox();
+		if (!target) throw new Error("No Welcome row");
+		await drag(page, layers.getByText("Section · Visit us", { exact: true }), {
+			x: target.x + target.width / 2,
+			y: target.y + 2,
+		});
+		await expect(topRows).toHaveText([
+			"Section · Visit us",
+			"Section · Welcome",
+			"Section",
+		]);
+		await expect(
+			editor.canvas.locator(
+				'[data-puck-component="find-us"] ~ [data-puck-component="welcome"]',
+			),
+		).toHaveCount(1);
+		await expect(editor.button("Undo")).toBeEnabled();
+
+		await editor.save();
+		const saved = await pages.saved(pageId);
+		expect(saved.map((block) => block.props.id)).toEqual([
+			"find-us",
+			"welcome",
+			"hours",
+		]);
 	});
 });
 

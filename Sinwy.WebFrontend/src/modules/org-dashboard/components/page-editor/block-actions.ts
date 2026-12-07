@@ -134,11 +134,19 @@ export function canvasLabel(
 	blocks: Blocks = BLOCKS,
 ): string | null {
 	const found = findWithParent(content, id, blocks);
-	if (!found) return null;
-	const label = labelOf(found.block.type, blocks);
-	const own = blockTitle(found.block, blocks);
+	return found ? labelWithin(found.block, found.parent, blocks) : null;
+}
+
+/** `canvasLabel` for a block whose parent is already known. */
+export function labelWithin(
+	block: BlockNode,
+	parent: BlockNode | null,
+	blocks: Blocks = BLOCKS,
+): string {
+	const label = labelOf(block.type, blocks);
+	const own = blockTitle(block, blocks);
 	if (own) return `${label} · ${own}`;
-	const around = found.parent && blockTitle(found.parent, blocks);
+	const around = parent && blockTitle(parent, blocks);
 	return around ? `${label} in ${around}` : label;
 }
 

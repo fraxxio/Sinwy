@@ -80,9 +80,11 @@ export default async function globalSetup() {
 		links,
 		deleting,
 		clicks,
+		layers,
 		richText,
 		starter,
 	] = await Promise.all([
+		seedOrg("pro-org"),
 		seedOrg("pro-org"),
 		seedOrg("pro-org"),
 		seedOrg("pro-org"),
@@ -103,6 +105,7 @@ export default async function globalSetup() {
 		links,
 		deleting,
 		clicks,
+		layers,
 		richText,
 		starter,
 	};

@@ -1,4 +1,10 @@
-import type { Config, Field, PuckContext, Viewports } from "@puckeditor/core";
+import type {
+	ComponentData,
+	Config,
+	Field,
+	PuckContext,
+	Viewports,
+} from "@puckeditor/core";
 import { BLOCKS, ROOT_ALLOW } from "@sinwy/shared";
 import {
 	BLOCK_RENDERS,
@@ -6,12 +12,22 @@ import {
 } from "#/shared/components/page-builder/blocks";
 import { puckConfigFrom } from "#/shared/components/page-builder/puck-config";
 import { FirstRunBlocks } from "./BlockDrawer";
-import { ROOT_ZONE } from "./block-actions";
+import { labelWithin, ROOT_ZONE } from "./block-actions";
 import { lockedField, serviceIdsField, usePuck } from "./editor-fields";
 import { imageField } from "./image-field";
 import { linkField } from "./link-field";
 
 export { usePuck };
+
+declare module "@puckeditor/core" {
+	interface ComponentConfigExtensions {
+		/** The block's Layers row label; empty or missing falls back to `label`. */
+		layerLabel?: (
+			item: ComponentData,
+			context: { parent: ComponentData | null },
+		) => string;
+	}
+}
 
 export const DESKTOP_WIDTH = 1280;
 
@@ -47,6 +63,8 @@ const withLockedFields = (config: Config): Config => ({
 			type,
 			{
 				...component,
+				// Read by patches/@puckeditor%2Fcore@0.24.0.patch
+				layerLabel: (item, { parent }) => labelWithin(item, parent),
 				fields: Object.fromEntries(
 					Object.entries((component.fields ?? {}) as Record<string, Field>).map(
 						([name, field]) => [
