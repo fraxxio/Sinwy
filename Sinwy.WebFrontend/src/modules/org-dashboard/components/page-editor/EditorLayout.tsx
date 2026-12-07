@@ -26,7 +26,7 @@ import {
 import { cn } from "#/shared/lib/utils";
 import type { Autosave } from "./autosave";
 import { BlockToolbar } from "./BlockChrome";
-import { BlockDrawer } from "./BlockDrawer";
+import { AddHint, BlockDrawer } from "./BlockDrawer";
 import { DeleteToast } from "./DeleteToast";
 import { EditorCanvas } from "./EditorCanvas";
 import { usePuck, VIEWPORTS } from "./editor-config";
@@ -223,10 +223,7 @@ function LeftPanel() {
 					</TabsList>
 				</div>
 				<TabsContent value="add" className="min-h-0 overflow-y-auto p-3">
-					<p className="mb-3 text-muted-foreground text-xs">
-						Click Add to put a block after the one you selected, or drag it onto
-						the page.
-					</p>
+					<AddHint className="mb-3 text-muted-foreground text-xs" />
 					<BlockDrawer />
 				</TabsContent>
 				<TabsContent value="layers" className="min-h-0 overflow-y-auto p-3">
