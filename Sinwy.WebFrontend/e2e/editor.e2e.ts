@@ -39,7 +39,7 @@ const conflictBanner = (editor: Editor) =>
 	editor.page.getByRole("alert").filter({ hasText: "saved somewhere else" });
 
 test.describe("on Professional", () => {
-	test("click-to-add places the block where the owner expects and scrolls to it", async ({
+	test("click-to-add places the block where the hint says and scrolls to it", async ({
 		page,
 		pages,
 		editor,
@@ -56,23 +56,43 @@ test.describe("on Professional", () => {
 			section("find-us", [heading("find-us-title", "Find us")]),
 		]);
 		await editor.open(pageId);
+		const orDrag = " You can also drag a block onto the page.";
+		const hint = editor.drawer.getByText("Add puts a block");
+		const add = (label: string) =>
+			editor.drawer
+				.getByRole("button", { name: `Add ${label}`, exact: true })
+				.last()
+				.click();
+		await expect(hint).toHaveText(
+			`Add puts a block at the end of the page.${orDrag}`,
+		);
+
+		await editor.select("intro");
+		await expect(hint).toHaveText(
+			`Add puts a block at the end of “Section · Welcome in”, or after it if the block can't go inside.${orDrag}`,
+		);
+		await add("Photos");
+		await expect(editor.selected).toHaveText("Photos");
+		await editor.select("intro");
+		await add("Hero");
+		await expect(editor.selected).toHaveText("Hero");
 
 		await editor.block("welcome").click();
 		await expect(editor.selected).toHaveText("Heading");
-		await editor.drawer
-			.getByRole("button", { name: "Add Photo", exact: true })
-			.last()
-			.click();
+		await expect(hint).toHaveText(
+			`Add puts a block after “Heading in Welcome in”, or after “Section · Welcome in” if it can't go there.${orDrag}`,
+		);
+		await add("Photo");
 		await expect(editor.selected).toHaveText("Photo");
 
 		await page.keyboard.press("Escape");
 		await page.keyboard.press("Escape");
 		await expect(editor.selected).toBeHidden();
+		await expect(hint).toHaveText(
+			`Add puts a block at the end of the page.${orDrag}`,
+		);
 		await expect(editor.canvas.getByText("Find us")).not.toBeInViewport();
-		await editor.drawer
-			.getByRole("button", { name: "Add Booking", exact: true })
-			.last()
-			.click();
+		await add("Booking");
 		await expect(editor.selected).toHaveText("Booking");
 		await expect(
 			editor.canvas.getByText("Book online", { exact: true }),
@@ -81,7 +101,14 @@ test.describe("on Professional", () => {
 		await editor.save();
 		const saved = await pages.saved(pageId);
 		expect(outline(saved)).toEqual([
-			{ Section: ["Heading", "Image"] },
+			{
+				Section: [
+					"Heading",
+					"Image",
+					expect.objectContaining({ Photos: expect.any(Array) }),
+				],
+			},
+			{ Hero: ["Heading", "RichText", "Button"] },
 			...filler.map(() => ({ Section: ["Heading", "Heading"] })),
 			{ Section: ["Heading"] },
 			"Booking",

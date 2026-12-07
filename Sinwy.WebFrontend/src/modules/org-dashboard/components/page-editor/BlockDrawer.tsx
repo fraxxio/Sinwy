@@ -1,5 +1,5 @@
 import { Drawer } from "@puckeditor/core";
-import type { BlockType } from "@sinwy/shared";
+import type { BlockNode, BlockType } from "@sinwy/shared";
 import { LockIcon, PlusIcon } from "lucide-react";
 import { createContext, type ReactNode, use, useMemo, useState } from "react";
 import { UpgradeAction } from "#/shared/components/UpgradePrompt";
@@ -15,8 +15,14 @@ import {
 import { useEntitlements } from "#/shared/lib/auth/entitlements";
 import { getPlanName, minimumPlanFor } from "#/shared/lib/plans";
 import { cn } from "#/shared/lib/utils";
-import { type DrawerTile, drawerGroups } from "./block-actions";
-import { useBlockActions } from "./use-block-actions";
+import {
+	addableTypes,
+	addHint,
+	type DrawerTile,
+	drawerGroups,
+} from "./block-actions";
+import { usePuck } from "./editor-fields";
+import { selectionOf, useBlockActions } from "./use-block-actions";
 
 const line = "rounded-full bg-foreground/25";
 const frame = "rounded-sm border border-foreground/30 border-dashed";
@@ -258,6 +264,20 @@ function DrawerCard({ type }: { type: string }) {
 const renderDrawerCard = ({ name }: { name: string }) => (
 	<DrawerCard type={name} />
 );
+
+/** Where Add puts a block for the current selection, for the blocks the plan can add. */
+export function AddHint({ className }: { className?: string }) {
+	const { groups } = use(BlockAccessContext);
+	const types = useMemo(() => addableTypes(groups), [groups]);
+	const hint = usePuck((s) =>
+		addHint(
+			s.appState.data.content as BlockNode[],
+			selectionOf(s.appState),
+			types,
+		),
+	);
+	return hint ? <p className={className}>{hint}</p> : null;
+}
 
 /** The Add panel: each group's blocks as cards to drag onto the page or add with a click. */
 export function BlockDrawer() {

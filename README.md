@@ -140,7 +140,7 @@ Run the two servers as separate long-running processes, each with its output in 
 
 `bun run test:editor` runs the page editor's Playwright spec (`Sinwy.WebFrontend/e2e/`) in the system Chromium against the running stack. Its global setup seeds a fresh `pro-org` for each group of tests (a Professional org holds only 5 pages) and a `subscribed-org`, and logs their owners in. It stops with a message if either server is down. The spec covers:
 
-- adding blocks by click, where they land and the scroll to them;
+- adding blocks by click, the Add panel's hint naming where they go for the selection (into a selected Section, after it, or at the end of the page), where they land and the scroll to them;
 - dragging a drawer card to the end of the page, and moving a block by its handle;
 - editing a field, and undo and redo that keep the phone view;
 - rich text: selecting Text blocks records no undo step, so each Undo takes back one edit and the "Deleted …" toast stays open, and typing straight after selecting a Text block lands every key;

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import type { PuckAction, PuckApi } from "@puckeditor/core";
-import { type BlockNode, pageDocumentSchema } from "@sinwy/shared";
 import {
+	BLOCKS,
+	type BlockNode,
+	ownEntry,
+	pageDocumentSchema,
+} from "@sinwy/shared";
+import {
+	addableTypes,
+	addHint,
 	blockTitle,
 	canvasLabel,
 	cloneBlock,
@@ -613,6 +620,126 @@ describe("placementFor", () => {
 		expect(
 			placementFor(withHero, "Image", { zone: ROOT_ZONE, index: 0 }),
 		).toEqual({ zone: ROOT_ZONE, index: 1, wrap: true });
+	});
+});
+
+describe("addHint", () => {
+	const page = (): BlockNode[] => [
+		block("Section", "s1", {
+			items: [
+				block("Heading", "h1", { text: "About the salon" }),
+				block("Columns", "columns-1", {
+					column1: [],
+					column2: [],
+					column3: [],
+					column4: [],
+				}),
+				block("Photos", "photos-1", { items: [block("Image", "photo-1")] }),
+			],
+		}),
+		block("Section", "s2", { items: [] }),
+		block("Hero", "hero-1", { items: [] }),
+	];
+	const types = addableTypes(drawerGroups(["premium-blocks"]));
+	const drag = " You can also drag a block onto the page.";
+	const selections: [string, Selector | null][] = [
+		["nothing", null],
+		["a titled Section", { zone: ROOT_ZONE, index: 0 }],
+		["an untitled Section", { zone: ROOT_ZONE, index: 1 }],
+		["a Hero", { zone: ROOT_ZONE, index: 2 }],
+		["a content block in a Section", { zone: "s1:items", index: 0 }],
+		["Columns", { zone: "s1:items", index: 1 }],
+		["Photos", { zone: "s1:items", index: 2 }],
+		["an Image in Photos", { zone: "photos-1:items", index: 0 }],
+	];
+
+	const named = (content: BlockNode[], block: BlockNode) => {
+		const label = canvasLabel(content, block.props.id);
+		return label === ownEntry(BLOCKS, block.type)?.label
+			? `the ${label}`
+			: `“${label}”`;
+	};
+	/** The ways the hint may name where a block lands, worked out from the placement alone. */
+	const landing = (
+		content: BlockNode[],
+		type: string,
+		selected: Selector | null,
+	) => {
+		const placement = placementFor(content, type, selected);
+		const item =
+			selected && zoneContent(content, selected.zone)?.[selected.index];
+		if (!item) return ["at the end of the page"];
+		if (placement.zone.startsWith(`${item.props.id}:`))
+			return [`at the end of ${named(content, item)}`];
+		const before = zoneContent(content, placement.zone)?.[placement.index - 1];
+		if (!before) return ["at the end of the page"];
+		const after = `after ${named(content, before)}`;
+		return before === item ? [after, "after it"] : [after];
+	};
+
+	it("names every destination Add reaches, and no other", () => {
+		for (const [, selected] of selections) {
+			const hint = addHint(page(), selected, types);
+			const landings = new Map(
+				types
+					.map((type) => landing(page(), type, selected))
+					.map((ways) => [ways.join("|"), ways]),
+			);
+			for (const ways of landings.values())
+				expect(ways.some((way) => hint.includes(way))).toBe(true);
+			expect(hint.split(", or ")).toHaveLength(landings.size);
+		}
+	});
+
+	it("words each selection's hint, naming blocks as the canvas does", () => {
+		const hints = Object.fromEntries(
+			selections.map(([what, selected]) => [
+				what,
+				addHint(page(), selected, types),
+			]),
+		);
+		expect(Object.values(hints).every((hint) => hint.endsWith(drag))).toBe(
+			true,
+		);
+		expect(
+			Object.fromEntries(
+				Object.entries(hints).map(([what, hint]) => [
+					what,
+					hint.replace(drag, ""),
+				]),
+			),
+		).toEqual({
+			nothing: "Add puts a block at the end of the page.",
+			"a titled Section":
+				"Add puts a block at the end of “Section · About the salon”, or after it if the block can't go inside.",
+			"an untitled Section":
+				"Add puts a block at the end of the Section, or after it if the block can't go inside.",
+			"a Hero":
+				"Add puts a block at the end of the Hero, or after it if the block can't go inside.",
+			"a content block in a Section":
+				"Add puts a block after “Heading in About the salon”, or after “Section · About the salon” if it can't go there.",
+			Columns:
+				"Add puts a block at the end of “Columns in About the salon”, or after it if the block can't go inside, or after “Section · About the salon” if it can't go there.",
+			Photos:
+				"Add puts a block at the end of “Photos in About the salon”, or after it if the block can't go inside, or after “Section · About the salon” if it can't go there.",
+			"an Image in Photos":
+				"Add puts a block after the Photo, or after “Photos in About the salon” if it can't go there, or after “Section · About the salon” if it can't go there.",
+		});
+	});
+
+	it("leaves out the types the plan can't add", () => {
+		const heading = { zone: "s1:items", index: 0 };
+		expect(addableTypes(drawerGroups([]))).not.toContain("Booking");
+		expect(addHint(page(), heading, ["Heading", "Booking"])).toContain(
+			"after “Section · About the salon”",
+		);
+		const unlocked = addableTypes(drawerGroups([])).filter((type) =>
+			["Heading", "Booking"].includes(type),
+		);
+		expect(addHint(page(), heading, unlocked)).toBe(
+			`Add puts a block after “Heading in About the salon”.${drag}`,
+		);
+		expect(addHint(page(), heading, [])).toBe("");
 	});
 });
 

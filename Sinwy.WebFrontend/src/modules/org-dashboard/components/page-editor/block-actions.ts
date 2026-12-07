@@ -260,6 +260,71 @@ export function placementFor(
 		: { zone: ROOT_ZONE, index: content.length };
 }
 
+/**
+ * The Add panel's hint: where `placementFor` puts each addable type, as clauses from the inside of the selected
+ * block, through after it and after each of its ancestors, to the end of the page.
+ */
+export function addHint(
+	content: readonly BlockNode[],
+	selected: Selector | null,
+	types: readonly string[],
+	blocks: Blocks = BLOCKS,
+	rootAllow: readonly string[] = ROOT_ALLOW,
+): string {
+	const item = selected
+		? zoneContent(content, selected.zone, blocks)?.[selected.index]
+		: undefined;
+	const chain: { at: Selector; id: string }[] = [];
+	for (let at = item ? selected : null; at; ) {
+		const id = zoneContent(content, at.zone, blocks)?.[at.index]?.props.id;
+		if (!id) break;
+		chain.push({ at, id });
+		at = parentSelector(content, at, blocks);
+	}
+	const destinationOf = (placement: Placement) => {
+		if (item && splitZone(placement.zone).parentId === item.props.id)
+			return `into:${item.props.id}`;
+		const after = chain.find(
+			({ at }) =>
+				at.zone === placement.zone && at.index + 1 === placement.index,
+		);
+		return after ? `after:${after.id}` : "end";
+	};
+	const reached = new Set(
+		types.map((type) =>
+			destinationOf(placementFor(content, type, selected, blocks, rootAllow)),
+		),
+	);
+	const ordered = [
+		...(item ? [`into:${item.props.id}`] : []),
+		...chain.map(({ id }) => `after:${id}`),
+		"end",
+	].filter((destination) => reached.has(destination));
+	if (!ordered.length) return "";
+
+	const name = (id: string) => {
+		const found = findWithParent(content, id, blocks);
+		if (!found) return "the block";
+		const label = labelWithin(found.block, found.parent, blocks);
+		return label === labelOf(found.block.type, blocks)
+			? `the ${label}`
+			: `“${label}”`;
+	};
+	const clauses = ordered.map((destination, i) => {
+		const [kind, id = ""] = destination.split(/:(.*)/);
+		if (kind === "end")
+			return i
+				? "at the end of the page if it can't go there"
+				: "at the end of the page";
+		if (kind === "into") return `at the end of ${name(id)}`;
+		if (!i) return `after ${name(id)}`;
+		return id === item?.props.id
+			? "after it if the block can't go inside"
+			: `after ${name(id)} if it can't go there`;
+	});
+	return `Add puts a block ${clauses.join(", or ")}. You can also drag a block onto the page.`;
+}
+
 /** The zone and index of the block with this id. */
 export function selectorFor(
 	content: readonly BlockNode[],
@@ -387,3 +452,10 @@ export const drawerGroups = (
 				}),
 			),
 	}));
+
+/** The block types the drawer lets the plan add: every tile that isn't locked. */
+export const addableTypes = (groups: ReturnType<typeof drawerGroups>) =>
+	groups
+		.flatMap((group) => group.tiles)
+		.filter((tile) => !tile.lockedBy)
+		.map((tile) => tile.type);

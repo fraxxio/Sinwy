@@ -71,6 +71,12 @@ async function travelWhenRecorded(
 	getPuck().history[direction]();
 }
 
+/** The selected block as Add reads it; `null` with nothing selected. */
+export const selectionOf = ({ ui }: PuckApi["appState"]): Selector | null =>
+	ui.itemSelector?.zone
+		? { zone: ui.itemSelector.zone, index: ui.itemSelector.index }
+		: null;
+
 export function blockActions(getPuck: () => PuckApi) {
 	const selected = () => {
 		const puck = getPuck();
@@ -90,11 +96,10 @@ export function blockActions(getPuck: () => PuckApi) {
 		/** Adds a block with its defaults where `placementFor` says, selects it and scrolls to it. */
 		add: (type: string) => {
 			const { appState, dispatch } = getPuck();
-			const selector = appState.ui.itemSelector;
 			const placement = placementFor(
 				appState.data.content as BlockNode[],
 				type,
-				selector?.zone ? { zone: selector.zone, index: selector.index } : null,
+				selectionOf(appState),
 			);
 			let at: Selector = placement;
 			if (placement.wrap) {
