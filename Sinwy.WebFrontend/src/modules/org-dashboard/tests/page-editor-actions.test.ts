@@ -7,6 +7,7 @@ import {
 	cloneBlock,
 	deletedNotice,
 	drawerGroups,
+	labelWithin,
 	moveTarget,
 	parentSelector,
 	placementFor,
@@ -296,6 +297,43 @@ describe("canvas names", () => {
 			"Section",
 			null,
 		]);
+	});
+
+	it("names a block from its known parent the way the canvas does", () => {
+		const sampleTitled = block("Section", "section-3", {
+			items: [block("Heading", "heading-3", { text: "Heading" })],
+		});
+		const page = [...content(), sampleTitled];
+		const [titled, untitled] = page as [BlockNode, BlockNode];
+		const cases: [BlockNode, BlockNode | null][] = [
+			[titled, null],
+			[(titled.props["items"] as BlockNode[])[0] as BlockNode, titled],
+			[untitled, null],
+			[(untitled.props["items"] as BlockNode[])[0] as BlockNode, untitled],
+			[sampleTitled, null],
+			[
+				(sampleTitled.props["items"] as BlockNode[])[0] as BlockNode,
+				sampleTitled,
+			],
+		];
+		for (const [node, parent] of cases)
+			expect(labelWithin(node, parent)).toBe(
+				canvasLabel(page, node.props.id) as string,
+			);
+		expect(cases.map(([node, parent]) => labelWithin(node, parent))).toEqual([
+			"Section · Find us",
+			"Heading in Find us",
+			"Section",
+			"Heading",
+			"Section",
+			"Heading",
+		]);
+	});
+
+	it("treats the root component as no parent", () => {
+		const root = block("root", "root", { title: "Find us" });
+		expect(labelWithin(section(), root)).toBe("Section · Find us");
+		expect(labelWithin(block("Section", "s"), root)).toBe("Section");
 	});
 
 	it("explains a drop the zone refuses, pointing to the titled block around it", () => {

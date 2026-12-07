@@ -1,5 +1,5 @@
 diff --git a/dist/chunk-DQXMVPVM.mjs b/dist/chunk-DQXMVPVM.mjs
-index 5f8d0a72dbd8006fe25155b7668b9bd9b23daf29..e64b8fda309c02bfc6ecb3fc6ad4825e32152ceb 100644
+index 5f8d0a72dbd8006fe25155b7668b9bd9b23daf29..f0dc8c8caab21fcde23b4bd637ba621c7a62ec9a 100644
 --- a/dist/chunk-DQXMVPVM.mjs
 +++ b/dist/chunk-DQXMVPVM.mjs
 @@ -645,7 +645,6 @@ var touchDefault = [
@@ -19,8 +19,19 @@ index 5f8d0a72dbd8006fe25155b7668b9bd9b23daf29..e64b8fda309c02bfc6ecb3fc6ad4825e
                dispatch({
                  type: "setUi",
                  ui: {
+@@ -8608,7 +8607,9 @@ var buildLayerNode = ({
+   var _a, _b, _c, _d;
+   const nodeData = nodes[itemId];
+   const componentType = (_b = (_a = nodeData == null ? void 0 : nodeData.data.type) == null ? void 0 : _a.toString()) != null ? _b : componentFallbackLabel;
+-  const label = (_d = (_c = config.components[componentType]) == null ? void 0 : _c.label) != null ? _d : componentType;
++  const layerLabel = config.components[componentType]?.layerLabel;
++  const computedLabel = nodeData && layerLabel ? layerLabel(nodeData.data, { parent: nodes[nodeData.parentId]?.data ?? null }) : null;
++  const label = typeof computedLabel === "string" && computedLabel !== "" ? computedLabel : (_d = (_c = config.components[componentType]) == null ? void 0 : _c.label) != null ? _d : componentType;
+   const childZoneCompounds = zonesByParent[itemId] || [];
+   return {
+     childZones: childZoneCompounds.map(
 diff --git a/dist/index.js b/dist/index.js
-index f3bb40f152ea2a864ccd7440b07ab9359cd8b7f0..4ff5ecd94ae3ee634944e6f35413274aaf513403 100644
+index f3bb40f152ea2a864ccd7440b07ab9359cd8b7f0..a479ac8a213aeb38b46e20967c134363c1596d67 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -6220,7 +6220,6 @@ var touchDefault = [
@@ -40,8 +51,19 @@ index f3bb40f152ea2a864ccd7440b07ab9359cd8b7f0..4ff5ecd94ae3ee634944e6f35413274a
                dispatch({
                  type: "setUi",
                  ui: {
+@@ -18885,7 +18884,9 @@ var buildLayerNode = ({
+   var _a, _b, _c, _d;
+   const nodeData = nodes[itemId];
+   const componentType = (_b = (_a = nodeData == null ? void 0 : nodeData.data.type) == null ? void 0 : _a.toString()) != null ? _b : componentFallbackLabel;
+-  const label = (_d = (_c = config.components[componentType]) == null ? void 0 : _c.label) != null ? _d : componentType;
++  const layerLabel = config.components[componentType]?.layerLabel;
++  const computedLabel = nodeData && layerLabel ? layerLabel(nodeData.data, { parent: nodes[nodeData.parentId]?.data ?? null }) : null;
++  const label = typeof computedLabel === "string" && computedLabel !== "" ? computedLabel : (_d = (_c = config.components[componentType]) == null ? void 0 : _c.label) != null ? _d : componentType;
+   const childZoneCompounds = zonesByParent[itemId] || [];
+   return {
+     childZones: childZoneCompounds.map(
 diff --git a/dist/no-external.js b/dist/no-external.js
-index e33b7e46f00520763b2dde0454001c6c89cc9409..1cf61ee22ae85c47999424052ea87878f5490971 100644
+index e33b7e46f00520763b2dde0454001c6c89cc9409..574e5c971fc2bbca35f9f35529565b7d5f5b3fd3 100644
 --- a/dist/no-external.js
 +++ b/dist/no-external.js
 @@ -6220,7 +6220,6 @@ var touchDefault = [
@@ -61,3 +83,14 @@ index e33b7e46f00520763b2dde0454001c6c89cc9409..1cf61ee22ae85c47999424052ea87878
                dispatch({
                  type: "setUi",
                  ui: {
+@@ -18885,7 +18884,9 @@ var buildLayerNode = ({
+   var _a, _b, _c, _d;
+   const nodeData = nodes[itemId];
+   const componentType = (_b = (_a = nodeData == null ? void 0 : nodeData.data.type) == null ? void 0 : _a.toString()) != null ? _b : componentFallbackLabel;
+-  const label = (_d = (_c = config.components[componentType]) == null ? void 0 : _c.label) != null ? _d : componentType;
++  const layerLabel = config.components[componentType]?.layerLabel;
++  const computedLabel = nodeData && layerLabel ? layerLabel(nodeData.data, { parent: nodes[nodeData.parentId]?.data ?? null }) : null;
++  const label = typeof computedLabel === "string" && computedLabel !== "" ? computedLabel : (_d = (_c = config.components[componentType]) == null ? void 0 : _c.label) != null ? _d : componentType;
+   const childZoneCompounds = zonesByParent[itemId] || [];
+   return {
+     childZones: childZoneCompounds.map(

@@ -31,6 +31,8 @@ export type Stack = {
 	deleting: SeededOrg;
 	/** Clicks and presses that must select without recording anything. */
 	clicks: SeededOrg;
+	/** Layers rows named like the canvas; guards the Puck layer-label patch. */
+	layers: SeededOrg;
 	richText: SeededOrg;
 	starter: SeededOrg;
 };
