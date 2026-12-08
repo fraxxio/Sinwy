@@ -10,6 +10,7 @@ import {
 	addableTypes,
 	addHint,
 	blockTitle,
+	breadcrumb,
 	canvasLabel,
 	cloneBlock,
 	deletedNotice,
@@ -345,7 +346,7 @@ describe("canvas names", () => {
 
 	it("explains a drop the zone refuses, pointing to the titled block around it", () => {
 		expect(refusedDropNotice(content(), "heading-1", ROOT_ZONE)).toBe(
-			"This Heading can't go there on its own, so it stayed in “Find us”. To move the whole section, click ⮤ in the bar above the Heading, then drag the section by ⠿ or use Move up and Move down.",
+			"This Heading can't go there on its own, so it stayed in “Find us”. To move the whole section, click “Section · Find us” in the Heading's bar, then drag the section by ⠿ or use Move up and Move down.",
 		);
 		expect(refusedDropNotice(content(), "heading-2", ROOT_ZONE)).toStartWith(
 			"This Heading can't go there on its own, so it stayed in its section.",
@@ -360,6 +361,72 @@ describe("canvas names", () => {
 		expect(
 			refusedDropNotice(content(), "heading-1", "section-2:items"),
 		).toBeNull();
+	});
+});
+
+describe("breadcrumb", () => {
+	const photos = (id: string) =>
+		block("Photos", id, {
+			items: [
+				block("Image", `${id}-a`, { src: "/a.jpg" }),
+				block("Image", `${id}-b`, { src: "" }),
+			],
+		});
+	const content = () => [
+		section(),
+		block("Section", "gallery", { items: [photos("gallery-photos")] }),
+		block("Section", "titled-gallery", {
+			items: [
+				block("Heading", "titled-gallery-title", { text: "Our salon" }),
+				photos("titled-photos"),
+			],
+		}),
+	];
+	const crumbs = (id: string) => breadcrumb(content(), id);
+
+	it("names a top-level block by itself", () => {
+		expect(crumbs("section-1")).toEqual({
+			parent: null,
+			own: "Section · Find us",
+		});
+		expect(crumbs("gallery")).toEqual({ parent: null, own: "Section" });
+	});
+
+	it("names a block inside a titled Section without the “in …” suffix", () => {
+		expect(crumbs("heading-1")).toEqual({
+			parent: "Section · Find us",
+			own: "Heading",
+		});
+		expect(crumbs("image-1")).toEqual({
+			parent: "Columns in Find us",
+			own: "Photo",
+		});
+	});
+
+	it("numbers a photo in Photos as the panel lists it", () => {
+		expect(crumbs("gallery-photos-b")).toEqual({
+			parent: "Photos",
+			own: "Photo 2",
+		});
+		expect(crumbs("titled-photos-a")).toEqual({
+			parent: "Photos in Our salon",
+			own: "Photo 1",
+		});
+	});
+
+	it("names Photos inside a Section", () => {
+		expect(crumbs("gallery-photos")).toEqual({
+			parent: "Section",
+			own: "Photos",
+		});
+		expect(crumbs("titled-photos")).toEqual({
+			parent: "Section · Our salon",
+			own: "Photos",
+		});
+	});
+
+	it("has nothing for an id that isn't on the page", () => {
+		expect(crumbs("nope")).toBeNull();
 	});
 });
 

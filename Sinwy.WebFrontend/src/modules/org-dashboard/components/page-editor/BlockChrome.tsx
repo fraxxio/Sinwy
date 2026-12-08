@@ -16,7 +16,12 @@ import {
 } from "react";
 import { Button } from "#/shared/components/ui/button";
 import { cn } from "#/shared/lib/utils";
-import { blockTitle, canvasLabel, ROOT_ZONE } from "./block-actions";
+import {
+	blockTitle,
+	breadcrumb,
+	canvasLabel,
+	ROOT_ZONE,
+} from "./block-actions";
 import { usePuck } from "./editor-config";
 import { useBlockActions } from "./use-block-actions";
 
@@ -145,23 +150,24 @@ const useCanvasLabel = (id: string | undefined) =>
 function BlockActionBar({
 	label,
 	dragHandle,
-	parentAction,
 }: {
 	label?: string | undefined;
 	dragHandle?: ReactNode;
-	parentAction?: ReactNode;
 }) {
 	const actions = useBlockActions();
+	const content = usePuck((s) => s.appState.data.content as BlockNode[]);
 	const selectedId = usePuck(
 		(s) => s.selectedItem?.props.id as string | undefined,
 	);
-	const name = useCanvasLabel(selectedId) ?? label;
+	const crumb = selectedId ? breadcrumb(content, selectedId) : null;
+	const own = crumb?.own ?? label;
 	const zoom = useCanvasZoom();
 	const [ref, shift] = useUnclippedShift();
 	return (
 		<div
 			ref={ref}
-			className="flex"
+			data-block-bar
+			className="flex max-w-80 *:min-w-0"
 			style={{
 				transform: `translateY(${shift}px) scale(${1 / zoom})`,
 				transformOrigin: "right bottom",
@@ -169,12 +175,25 @@ function BlockActionBar({
 		>
 			<ActionBar>
 				{dragHandle && <ActionBar.Group>{dragHandle}</ActionBar.Group>}
-				{name && (
-					<ActionBar.Group>
-						<ActionBar.Label label={name} />
-					</ActionBar.Group>
-				)}
-				{parentAction && <ActionBar.Group>{parentAction}</ActionBar.Group>}
+				<div className="flex min-w-0 items-center whitespace-nowrap px-1 font-medium text-xs">
+					{crumb?.parent && (
+						<>
+							<ActionBar.Action
+								label={`Select the whole ${crumb.parent} block`}
+								aria-label={`Select the whole ${crumb.parent} block`}
+								onClick={actions.selectParent}
+							>
+								<span className="truncate">{crumb.parent}</span>
+							</ActionBar.Action>
+							<span aria-hidden className="shrink-0 opacity-60">
+								{" › "}
+							</span>
+						</>
+					)}
+					{own && (
+						<span className="max-w-48 shrink-0 truncate px-1.5">{own}</span>
+					)}
+				</div>
 				<ActionBar.Group>
 					<ActionBar.Action label="Duplicate" onClick={actions.duplicate}>
 						<CopyPlusIcon className="size-4" />
@@ -222,12 +241,8 @@ function BlockOverlay({
 }
 
 export const chromeOverrides: Partial<Overrides> = {
-	actionBar: ({ label, dragHandle, parentAction }) => (
-		<BlockActionBar
-			label={label}
-			dragHandle={dragHandle}
-			parentAction={parentAction}
-		/>
+	actionBar: ({ label, dragHandle }) => (
+		<BlockActionBar label={label} dragHandle={dragHandle} />
 	),
 	componentOverlay: ({ hover, isSelected, componentId, componentType }) => (
 		<BlockOverlay

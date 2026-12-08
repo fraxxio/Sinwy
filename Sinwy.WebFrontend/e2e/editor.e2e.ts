@@ -19,6 +19,33 @@ const twoSections = () => [
 	section("second", [heading("second-title", "Second part")]),
 ];
 
+const photoBlock = (id: string, src: string): Block => ({
+	type: "Image",
+	props: { id, src, alt: "", aspect: "square" },
+});
+
+/** A titled Section with a Photo, then an untitled Section holding Photos with a filled and an empty slot. */
+const clickPage = () => [
+	section("intro", [
+		heading("intro-title", "Welcome in"),
+		photoBlock("intro-photo", "/logo512.png"),
+	]),
+	section("gallery", [
+		{
+			type: "Photos",
+			props: {
+				id: "gallery-photos",
+				gap: "medium",
+				phoneLayout: "stack",
+				items: [
+					photoBlock("gallery-1", "/logo512.png"),
+					photoBlock("gallery-2", ""),
+				],
+			},
+		},
+	]),
+];
+
 const welcome = () => [section("intro", [heading("title", "Welcome")])];
 
 const titleSaved = async (
@@ -540,28 +567,6 @@ test.describe("rich text", () => {
 test.describe("clicking", () => {
 	test.use({ seed: "clicks" });
 
-	const photo = (id: string, src: string): Block => ({
-		type: "Image",
-		props: { id, src, alt: "", aspect: "square" },
-	});
-	const clickPage = () => [
-		section("intro", [
-			heading("intro-title", "Welcome in"),
-			photo("intro-photo", "/logo512.png"),
-		]),
-		section("gallery", [
-			{
-				type: "Photos",
-				props: {
-					id: "gallery-photos",
-					gap: "medium",
-					phoneLayout: "stack",
-					items: [photo("gallery-1", "/logo512.png"), photo("gallery-2", "")],
-				},
-			},
-		]),
-	];
-
 	test("a press released just as a drag would start selects the Photo and records nothing", async ({
 		page,
 		pages,
@@ -664,6 +669,51 @@ test.describe("clicking", () => {
 		).toBeVisible();
 		await expect(editor.button("Undo")).toBeDisabled();
 		expect((await announced()).join("\n")).not.toContain("was dropped");
+	});
+});
+
+test.describe("action bar", () => {
+	test.use({ seed: "bar" });
+
+	test("the bar names the selection as a breadcrumb whose parent crumb selects the parent and records nothing", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create(clickPage());
+		await editor.open(pageId);
+		const version = (await pages.detail(pageId)).latestVersion.version;
+		const parentCrumb = (name: string) =>
+			editor.actionBar.getByRole("button", {
+				name: `Select the whole ${name} block`,
+				exact: true,
+			});
+
+		await editor.select("gallery-2");
+		await expect(editor.selected).toHaveText("Photo");
+		await expect(editor.actionBar).toHaveText("Photos › Photo 2");
+		await expect(parentCrumb("Photos")).toHaveAttribute(
+			"title",
+			"Select the whole Photos block",
+		);
+		await expect(
+			editor.actionBar.getByRole("button", { name: "Select parent" }),
+		).toHaveCount(0);
+
+		await parentCrumb("Photos").click();
+		await expect(editor.selected).toHaveText("Photos");
+		await expect(editor.actionBar).toHaveText("Section › Photos");
+		await expect(editor.button("Undo")).toBeDisabled();
+
+		await editor.select("intro-title");
+		await expect(editor.actionBar).toHaveText("Section · Welcome in › Heading");
+		await editor.select("intro");
+		await expect(editor.actionBar).toHaveText("Section · Welcome in");
+		await expect(
+			editor.actionBar.getByRole("button", { name: /^Select the whole/ }),
+		).toHaveCount(0);
+
+		await expect(editor.status).toHaveText("Saved");
+		expect((await pages.detail(pageId)).latestVersion.version).toBe(version);
 	});
 });
 

@@ -8,6 +8,7 @@ import {
 	ownEntry,
 	ROOT_ALLOW,
 } from "@sinwy/shared";
+import { photoSlots } from "./images";
 
 export const ROOT_ZONE = "root:default-zone";
 
@@ -150,6 +151,37 @@ export function labelWithin(
 	return around ? `${label} in ${around}` : label;
 }
 
+export type Breadcrumb = { parent: string | null; own: string };
+
+/** The action bar's name for a block: the parent's canvas name, if any, and its own name, with a photo in Photos numbered as the panel lists it. */
+export function breadcrumb(
+	content: readonly BlockNode[],
+	id: string,
+	blocks: Blocks = BLOCKS,
+): Breadcrumb | null {
+	const found = findWithParent(content, id, blocks);
+	if (!found) return null;
+	const { block, parent } = found;
+	return {
+		parent: parent && canvasLabel(content, parent.props.id, blocks),
+		own: ownName(block, parent, blocks),
+	};
+}
+
+function ownName(
+	block: BlockNode,
+	parent: BlockNode | null,
+	blocks: Blocks,
+): string {
+	if (parent?.type === "Photos") {
+		const slot = photoSlots(parent).find(
+			(photo) => photo.id === block.props.id,
+		);
+		if (slot) return `${labelOf(block.type, blocks)} ${slot.number}`;
+	}
+	return labelWithin(block, null, blocks);
+}
+
 const inside = (block: BlockNode, blocks: Blocks): BlockNode[] =>
 	slotsOf(block, blocks).flatMap((slot) =>
 		childrenIn(block, slot).flatMap((child) => [
@@ -208,7 +240,8 @@ export function refusedDropNotice(
 	const parent = labelOf(found.parent.type, blocks).toLowerCase();
 	const around = blockTitle(found.parent, blocks);
 	const stayed = `This ${label} can't go there on its own, so it stayed in ${around ? `“${around}”` : `its ${parent}`}.`;
-	return `${stayed} To move the whole ${parent}, click ⮤ in the bar above the ${label}, then drag the ${parent} by ⠿ or use Move up and Move down.`;
+	const crumb = canvasLabel(content, found.parent.props.id, blocks);
+	return `${stayed} To move the whole ${parent}, click “${crumb}” in the ${label}'s bar, then drag the ${parent} by ⠿ or use Move up and Move down.`;
 }
 
 /** The top-level block a new block is wrapped in when it can't go at the top level itself. */
