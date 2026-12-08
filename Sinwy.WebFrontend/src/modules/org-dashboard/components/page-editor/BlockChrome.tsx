@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import {
 	type ReactNode,
+	useCallback,
+	useEffect,
 	useLayoutEffect,
 	useRef,
 	useState,
@@ -120,25 +122,77 @@ export function BlockToolbar() {
 	);
 }
 
-/** Puck clips the bar at the top of the canvas, so the bar moves itself down by as much as it would be cut off. */
-function useUnclippedShift() {
+/** Space between the bar and the selected block's edges, in screen pixels. */
+const BAR_INSET = 8;
+
+/**
+ * The id of the block whose overlay holds the bar if that block is selected, null if it isn't, and undefined while
+ * Puck draws no `BlockOverlay`, as during a drag by the handle.
+ */
+const selectionOf = (bar: HTMLElement) => {
+	const overlay = bar
+		.closest("[data-puck-overlay]")
+		?.querySelector("[data-block-overlay]");
+	return overlay ? overlay.getAttribute("data-selected-block") : undefined;
+};
+
+const blockElement = (bar: HTMLElement, id: string) =>
+	bar.ownerDocument.querySelector(`[data-puck-component="${CSS.escape(id)}"]`);
+
+/**
+ * Moves the bar from Puck's spot above the selected block into the block's top-right corner, kept in view while the
+ * block scrolls. A block too small to hold the bar keeps it just above, but never above the canvas's top edge.
+ * Puck draws a bar for every hovered block too; `selected` tells which one to fill.
+ */
+function useCornerPlacement(zoom: number) {
 	const ref = useRef<HTMLDivElement>(null);
-	const [shift, setShift] = useState(0);
+	const shift = useRef({ x: 0, y: 0 });
+	const [blockId, setBlockId] = useState<string | null>(null);
+
+	const place = useCallback(() => {
+		const bar = ref.current;
+		const block = bar && blockId && blockElement(bar, blockId);
+		if (!bar || !block) return;
+		const box = block.getBoundingClientRect();
+		const placed = bar.getBoundingClientRect();
+		const width = bar.offsetWidth / zoom;
+		const height = bar.offsetHeight / zoom;
+		const inset = BAR_INSET / zoom;
+		const fits = width + inset <= box.width && height + inset <= box.height;
+		const top = fits
+			? Math.max(
+					box.top,
+					Math.min(Math.max(box.top, 0) + inset, box.bottom - inset - height),
+				)
+			: Math.min(Math.max(box.top - inset - height, 0), box.bottom - height);
+		const x = box.right - inset - (placed.right - shift.current.x);
+		const y = top - (placed.top - shift.current.y);
+		shift.current = { x, y };
+		bar.style.transform = `translate(${x}px, ${y}px) scale(${1 / zoom})`;
+	}, [blockId, zoom]);
+
 	useLayoutEffect(() => {
-		const element = ref.current;
-		const win = element?.ownerDocument.defaultView;
-		if (!element || !win) return;
-		let current = 0;
-		const update = () => {
-			const top = element.getBoundingClientRect().top - current;
-			current = Math.max(0, -top);
-			setShift(current);
+		const selection = ref.current && selectionOf(ref.current);
+		if (selection !== undefined) setBlockId(selection);
+		place();
+	});
+
+	useEffect(() => {
+		const bar = ref.current;
+		const block = bar && blockId && blockElement(bar, blockId);
+		if (!bar || !block) return;
+		const doc = bar.ownerDocument;
+		const observer = new ResizeObserver(place);
+		observer.observe(bar);
+		observer.observe(block);
+		doc.addEventListener("scroll", place, { capture: true, passive: true });
+		return () => {
+			observer.disconnect();
+			doc.removeEventListener("scroll", place, { capture: true });
 		};
-		update();
-		win.addEventListener("scroll", update);
-		return () => win.removeEventListener("scroll", update);
-	}, []);
-	return [ref, shift] as const;
+	}, [blockId, place]);
+
+	return { ref, selected: blockId !== null };
 }
 
 /** The canvas's name for a block, from its own Heading or the titled block around it. */
@@ -162,47 +216,45 @@ function BlockActionBar({
 	const crumb = selectedId ? breadcrumb(content, selectedId) : null;
 	const own = crumb?.own ?? label;
 	const zoom = useCanvasZoom();
-	const [ref, shift] = useUnclippedShift();
+	const { ref, selected } = useCornerPlacement(zoom);
 	return (
 		<div
 			ref={ref}
-			data-block-bar
-			className="flex max-w-80 *:min-w-0"
-			style={{
-				transform: `translateY(${shift}px) scale(${1 / zoom})`,
-				transformOrigin: "right bottom",
-			}}
+			data-block-bar={selected || undefined}
+			className="absolute top-0 right-0 flex w-max max-w-80 origin-top-right *:min-w-0"
 		>
-			<ActionBar>
-				{dragHandle && <ActionBar.Group>{dragHandle}</ActionBar.Group>}
-				<div className="flex min-w-0 items-center whitespace-nowrap px-1 font-medium text-xs">
-					{crumb?.parent && (
-						<>
-							<ActionBar.Action
-								label={`Select the whole ${crumb.parent} block`}
-								aria-label={`Select the whole ${crumb.parent} block`}
-								onClick={actions.selectParent}
-							>
-								<span className="truncate">{crumb.parent}</span>
-							</ActionBar.Action>
-							<span aria-hidden className="shrink-0 opacity-60">
-								{" › "}
-							</span>
-						</>
-					)}
-					{own && (
-						<span className="max-w-48 shrink-0 truncate px-1.5">{own}</span>
-					)}
-				</div>
-				<ActionBar.Group>
-					<ActionBar.Action label="Duplicate" onClick={actions.duplicate}>
-						<CopyPlusIcon className="size-4" />
-					</ActionBar.Action>
-					<ActionBar.Action label="Delete" onClick={actions.remove}>
-						<Trash2Icon className="size-4" />
-					</ActionBar.Action>
-				</ActionBar.Group>
-			</ActionBar>
+			{selected && (
+				<ActionBar>
+					{dragHandle && <ActionBar.Group>{dragHandle}</ActionBar.Group>}
+					<div className="flex min-w-0 items-center whitespace-nowrap px-1 font-medium text-xs">
+						{crumb?.parent && (
+							<>
+								<ActionBar.Action
+									label={`Select the whole ${crumb.parent} block`}
+									aria-label={`Select the whole ${crumb.parent} block`}
+									onClick={actions.selectParent}
+								>
+									<span className="truncate">{crumb.parent}</span>
+								</ActionBar.Action>
+								<span aria-hidden className="shrink-0 opacity-60">
+									{" › "}
+								</span>
+							</>
+						)}
+						{own && (
+							<span className="max-w-48 shrink-0 truncate px-1.5">{own}</span>
+						)}
+					</div>
+					<ActionBar.Group>
+						<ActionBar.Action label="Duplicate" onClick={actions.duplicate}>
+							<CopyPlusIcon className="size-4" />
+						</ActionBar.Action>
+						<ActionBar.Action label="Delete" onClick={actions.remove}>
+							<Trash2Icon className="size-4" />
+						</ActionBar.Action>
+					</ActionBar.Group>
+				</ActionBar>
+			)}
 		</div>
 	);
 }
@@ -220,12 +272,15 @@ function BlockOverlay({
 }) {
 	const zoom = useCanvasZoom();
 	const label = useCanvasLabel(componentId) ?? componentType;
-	if (!hover && !isSelected) return null;
 	return (
 		<div
+			data-block-overlay
+			data-selected-block={isSelected ? componentId : undefined}
 			className={cn(
-				"pointer-events-none absolute inset-0 rounded-sm ring-2 ring-inset",
-				isSelected ? "ring-sky-600" : "bg-sky-500/5 ring-sky-400",
+				"pointer-events-none absolute inset-0 rounded-sm",
+				isSelected
+					? "ring-2 ring-sky-600 ring-inset"
+					: hover && "bg-sky-500/5 ring-2 ring-sky-400 ring-inset",
 			)}
 		>
 			{hover && !isSelected && (

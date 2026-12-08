@@ -46,6 +46,27 @@ const clickPage = () => [
 	]),
 ];
 
+type Box = { x: number; y: number; width: number; height: number };
+
+const box = async (locator: Locator) => {
+	const found = await locator.boundingBox();
+	if (!found) throw new Error(`${locator} has no box`);
+	return found;
+};
+
+const overlaps = (a: Box, b: Box) =>
+	a.x < b.x + b.width &&
+	b.x < a.x + a.width &&
+	a.y < b.y + b.height &&
+	b.y < a.y + a.height;
+
+/** Whether `bar` sits inside `block`, 8px in from its top and right edges. */
+const inCorner = (bar: Box, block: Box) =>
+	Math.abs(bar.y - (block.y + 8)) <= 1 &&
+	Math.abs(bar.x + bar.width - (block.x + block.width - 8)) <= 1 &&
+	bar.x >= block.x &&
+	bar.y + bar.height <= block.y + block.height;
+
 const welcome = () => [section("intro", [heading("title", "Welcome")])];
 
 const titleSaved = async (
@@ -714,6 +735,111 @@ test.describe("action bar", () => {
 
 		await expect(editor.status).toHaveText("Saved");
 		expect((await pages.detail(pageId)).latestVersion.version).toBe(version);
+	});
+
+	test("the bar sits inside the selected Section's top-right corner and covers nothing of the Section above, on every view", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create(twoSections());
+		await editor.open(pageId);
+
+		await editor.select("second");
+		await expect(editor.selected).toHaveText("Section");
+		for (const view of ["Desktop", "Tablet", "Phone"]) {
+			await editor.button(view).click();
+			await expect
+				.poll(
+					async () =>
+						inCorner(
+							await box(editor.actionBar),
+							await box(editor.block("second")),
+						) &&
+						!overlaps(
+							await box(editor.actionBar),
+							await box(editor.block("first")),
+						),
+					{ message: view },
+				)
+				.toBe(true);
+		}
+	});
+
+	test("a photo wide enough holds the bar in its corner, and a click on the bar's crumb selects no block under it", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create(clickPage());
+		await editor.open(pageId);
+
+		await editor.select("gallery-1");
+		await expect(editor.actionBar).toHaveText("Photos › Photo 1");
+		await expect
+			.poll(async () =>
+				inCorner(
+					await box(editor.actionBar),
+					await box(editor.block("gallery-1")),
+				),
+			)
+			.toBe(true);
+
+		await editor.actionBar
+			.getByRole("button", { name: "Select the whole Photos block" })
+			.click();
+		await expect(editor.actionBar).toHaveText("Section › Photos");
+		await expect
+			.poll(async () =>
+				inCorner(
+					await box(editor.actionBar),
+					await box(editor.block("gallery-photos")),
+				),
+			)
+			.toBe(true);
+		expect(
+			overlaps(
+				await box(editor.actionBar),
+				await box(editor.block("gallery-2")),
+			),
+		).toBe(true);
+		await editor.actionBar
+			.getByRole("button", { name: "Select the whole Section block" })
+			.click();
+		await expect(editor.selected).toHaveText("Section");
+		await expect(editor.actionBar).toHaveText("Section");
+		await expect(editor.button("Undo")).toBeDisabled();
+	});
+
+	test("a photo narrower than the bar keeps the bar above it", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create([
+			...welcome(),
+			section("row", [
+				{
+					type: "Photos",
+					props: {
+						id: "row-photos",
+						gap: "medium",
+						phoneLayout: "stack",
+						items: ["a", "b", "c", "d"].map((n) =>
+							photoBlock(`row-${n}`, "/logo512.png"),
+						),
+					},
+				},
+			]),
+		]);
+		await editor.open(pageId);
+
+		await editor.select("row-d");
+		await expect(editor.actionBar).toHaveText("Photos › Photo 4");
+		const photo = await box(editor.block("row-d"));
+		await expect
+			.poll(async () => {
+				const bar = await box(editor.actionBar);
+				return bar.width + 8 > photo.width && bar.y + bar.height <= photo.y;
+			})
+			.toBe(true);
 	});
 });
 
