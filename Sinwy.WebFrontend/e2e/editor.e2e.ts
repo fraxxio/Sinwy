@@ -19,6 +19,68 @@ const twoSections = () => [
 	section("second", [heading("second-title", "Second part")]),
 ];
 
+const photoBlock = (id: string, src: string): Block => ({
+	type: "Image",
+	props: { id, src, alt: "", aspect: "square" },
+});
+
+/** A titled Section with a Photo, then an untitled Section holding Photos with a filled and an empty slot. */
+const clickPage = () => [
+	section("intro", [
+		heading("intro-title", "Welcome in"),
+		photoBlock("intro-photo", "/logo512.png"),
+	]),
+	section("gallery", [
+		{
+			type: "Photos",
+			props: {
+				id: "gallery-photos",
+				gap: "medium",
+				phoneLayout: "stack",
+				items: [
+					photoBlock("gallery-1", "/logo512.png"),
+					photoBlock("gallery-2", ""),
+				],
+			},
+		},
+	]),
+];
+
+type Box = { x: number; y: number; width: number; height: number };
+
+const box = async (locator: Locator) => {
+	const found = await locator.boundingBox();
+	if (!found) throw new Error(`${locator} has no box`);
+	return found;
+};
+
+/** Whether the bar shows the action's name as text, not only as its icon's tooltip. */
+const labelShown = async (bar: Locator, action: string) =>
+	(
+		await box(
+			bar
+				.getByRole("button", { name: action, exact: true })
+				.getByText(action, { exact: true }),
+		)
+	).width > 1;
+
+/** Whether an element shows its whole text, untruncated. */
+const whole = (locator: Locator) =>
+	locator.evaluate((el) => el.scrollWidth <= el.clientWidth);
+
+const overlaps = (a: Box, b: Box) =>
+	a.x < b.x + b.width &&
+	b.x < a.x + a.width &&
+	a.y < b.y + b.height &&
+	b.y < a.y + a.height;
+
+/** Whether `bar` sits inside `block`, 8px in from its top and right edges. */
+const inCorner = (bar: Box, block: Box) =>
+	Math.abs(bar.y - (block.y + 8)) <= 1 &&
+	Math.abs(bar.x + bar.width - (block.x + block.width - 8)) <= 1 &&
+	bar.x >= block.x &&
+	bar.y + bar.height <= block.y + block.height;
+
 const welcome = () => [section("intro", [heading("title", "Welcome")])];
 
 const titleSaved = async (
@@ -540,28 +602,6 @@ test.describe("rich text", () => {
 test.describe("clicking", () => {
 	test.use({ seed: "clicks" });
 
-	const photo = (id: string, src: string): Block => ({
-		type: "Image",
-		props: { id, src, alt: "", aspect: "square" },
-	});
-	const clickPage = () => [
-		section("intro", [
-			heading("intro-title", "Welcome in"),
-			photo("intro-photo", "/logo512.png"),
-		]),
-		section("gallery", [
-			{
-				type: "Photos",
-				props: {
-					id: "gallery-photos",
-					gap: "medium",
-					phoneLayout: "stack",
-					items: [photo("gallery-1", "/logo512.png"), photo("gallery-2", "")],
-				},
-			},
-		]),
-	];
-
 	test("a press released just as a drag would start selects the Photo and records nothing", async ({
 		page,
 		pages,
@@ -664,6 +704,164 @@ test.describe("clicking", () => {
 		).toBeVisible();
 		await expect(editor.button("Undo")).toBeDisabled();
 		expect((await announced()).join("\n")).not.toContain("was dropped");
+	});
+});
+
+test.describe("action bar", () => {
+	test.use({ seed: "bar" });
+
+	test("the bar names the selection as a breadcrumb whose parent crumb selects the parent and records nothing", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create(clickPage());
+		await editor.open(pageId);
+		const version = (await pages.detail(pageId)).latestVersion.version;
+		const parentCrumb = (name: string) =>
+			editor.actionBar.getByRole("button", {
+				name: `Select the whole ${name} block`,
+				exact: true,
+			});
+
+		await editor.select("gallery-2");
+		await expect(editor.selected).toHaveText("Photo");
+		await expect(editor.breadcrumb).toHaveText("Photos › Photo 2");
+		await expect(parentCrumb("Photos")).toHaveAttribute(
+			"title",
+			"Select the whole Photos block",
+		);
+		await expect(
+			editor.actionBar.getByRole("button", { name: "Select parent" }),
+		).toHaveCount(0);
+
+		await parentCrumb("Photos").click();
+		await expect(editor.selected).toHaveText("Photos");
+		await expect(editor.breadcrumb).toHaveText("Section › Photos");
+		await expect(editor.button("Undo")).toBeDisabled();
+
+		await editor.select("intro-title");
+		await expect(editor.breadcrumb).toHaveText(
+			"Section · Welcome in › Heading",
+		);
+		await editor.select("intro");
+		await expect(editor.breadcrumb).toHaveText("Section · Welcome in");
+		for (const action of ["Duplicate", "Delete"])
+			await expect.poll(() => labelShown(editor.actionBar, action)).toBe(true);
+		await expect(
+			editor.actionBar.getByRole("button", { name: /^Select the whole/ }),
+		).toHaveCount(0);
+
+		await expect(editor.status).toHaveText("Saved");
+		expect((await pages.detail(pageId)).latestVersion.version).toBe(version);
+	});
+
+	test("the bar sits inside the selected Section's top-right corner and covers nothing of the Section above, on every view", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create(twoSections());
+		await editor.open(pageId);
+
+		await editor.select("second");
+		await expect(editor.selected).toHaveText("Section");
+		for (const view of ["Desktop", "Tablet", "Phone"]) {
+			await editor.button(view).click();
+			await expect
+				.poll(
+					async () =>
+						inCorner(
+							await box(editor.actionBar),
+							await box(editor.block("second")),
+						) &&
+						!overlaps(
+							await box(editor.actionBar),
+							await box(editor.block("first")),
+						),
+					{ message: view },
+				)
+				.toBe(true);
+		}
+	});
+
+	test("a half-width photo holds the bar in its corner with the whole parent crumb and icon-only actions, and a click on the crumb selects no block under it", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create(clickPage());
+		await editor.open(pageId);
+
+		await editor.select("gallery-1");
+		await expect(editor.breadcrumb).toHaveText("Photos › Photo 1");
+		await expect
+			.poll(async () =>
+				inCorner(
+					await box(editor.actionBar),
+					await box(editor.block("gallery-1")),
+				),
+			)
+			.toBe(true);
+		const parentCrumb = editor.actionBar.getByRole("button", {
+			name: "Select the whole Photos block",
+		});
+		expect(await whole(parentCrumb.getByText("Photos"))).toBe(true);
+		for (const action of ["Duplicate", "Delete"])
+			expect(await labelShown(editor.actionBar, action)).toBe(false);
+
+		await parentCrumb.click();
+		await expect(editor.breadcrumb).toHaveText("Section › Photos");
+		await expect
+			.poll(async () =>
+				inCorner(
+					await box(editor.actionBar),
+					await box(editor.block("gallery-photos")),
+				),
+			)
+			.toBe(true);
+		expect(
+			overlaps(
+				await box(editor.actionBar),
+				await box(editor.block("gallery-2")),
+			),
+		).toBe(true);
+		await editor.actionBar
+			.getByRole("button", { name: "Select the whole Section block" })
+			.click();
+		await expect(editor.selected).toHaveText("Section");
+		await expect(editor.breadcrumb).toHaveText("Section");
+		await expect(editor.button("Undo")).toBeDisabled();
+	});
+
+	test("a photo narrower than the bar keeps the bar above it", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create([
+			...welcome(),
+			section("row", [
+				{
+					type: "Photos",
+					props: {
+						id: "row-photos",
+						gap: "medium",
+						phoneLayout: "stack",
+						items: ["a", "b", "c", "d"].map((n) =>
+							photoBlock(`row-${n}`, "/logo512.png"),
+						),
+					},
+				},
+			]),
+		]);
+		await editor.open(pageId);
+
+		await editor.select("row-d");
+		await expect(editor.breadcrumb).toHaveText("Photos › Photo 4");
+		const photo = await box(editor.block("row-d"));
+		await expect
+			.poll(async () => {
+				const bar = await box(editor.actionBar);
+				return bar.width + 8 > photo.width && bar.y + bar.height <= photo.y;
+			})
+			.toBe(true);
 	});
 });
 

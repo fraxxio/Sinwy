@@ -33,6 +33,8 @@ export type Stack = {
 	clicks: SeededOrg;
 	/** Layers rows named like the canvas; guards the Puck layer-label patch. */
 	layers: SeededOrg;
+	/** The floating action bar over the selected block. */
+	bar: SeededOrg;
 	richText: SeededOrg;
 	starter: SeededOrg;
 };

@@ -62,6 +62,9 @@ export const editorFor = (page: Page, org: SeededOrg) => {
 		/** The selected block's label, in the settings panel's toolbar. */
 		selected: settings.getByRole("heading", { level: 2 }),
 		block: (id: string) => canvas.locator(`[data-puck-component="${id}"]`),
+		/** The floating bar over the selected block on the canvas. */
+		actionBar: canvas.locator("[data-block-bar]"),
+		breadcrumb: canvas.locator("[data-block-bar] [data-block-crumbs]"),
 		rootZone: canvas.locator('[data-puck-dropzone="root:default-zone"]'),
 		button: (name: string) => page.getByRole("button", { name, exact: true }),
 		/** The header's way out of the editor, to the page's detail screen. */
