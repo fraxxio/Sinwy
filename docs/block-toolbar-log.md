@@ -101,3 +101,35 @@ Finished phases of the [block toolbar plan](block-toolbar-plan.md), each with it
   - A drag by the grip moved the Photos Section first, and the saved `page_content` v4 has the new order.
   - No console or server log errors.
   - Not checked: a tall Section with only its bottom in view (the page's scroll range didn't reach it), crumb truncation, and the Tablet view by hand (covered by e2e).
+
+## Phase 3: Usability rerun of task 3, and cleanup (research)
+
+**Goal:** a cold agent reruns task 3 and doesn't mention the toolbar hiding text or an unclear icon (the issue's Done when).
+
+**Files:**
+- Method: Standing notes, "Task 3 method". The dev servers on :3000 and :3001 were already running before Phase 2, and they log to `/tmp/sinwy-web.log` and `/tmp/sinwy-server.log`. Ask the user before stopping them in the final step.
+- Where findings land: `…/page-editor/BlockChrome.tsx` (`BlockActionBar`, `useCornerPlacement`, `BlockOverlay`), `block-actions.ts` (`breadcrumb`, `canvasLabel`). Its e2e tests are in `e2e/editor.e2e.ts`, in the "action bar" describe (seed `bar`).
+- Left from Phase 2's verify, to delete in cleanup: seeded org `ed13ac67-a764-462d-88c0-a49e3d2c6944` (slug `seed-326624e8`) and its page `ad8910e8-b853-4742-9d57-64cc5dce6f0c`, `/tmp/bar-verify/`, and `.playwright-cli/auth/bCTSXFAcwVeZ3EjoeuE0RvS5bUDBIflK.json`.
+
+**Steps:**
+- Run task 3 per the method with a cold agent. Record its path, its ease (1–5), and every moment it hesitated, guessed or clicked the wrong thing, especially around the bar, its crumbs and which thing is selected.
+- Fix small findings here. Ask before filing larger ones as issues. Keep `bun run test:editor` green.
+- Close out this plan's log, and comment on #98 with the result only with the user's approval.
+- Final step: stop every dev server started during this plan's work unless the user asked to keep it running. Delete the scratch seed script, drawn photos, screenshots, browser logs and the seeded orgs.
+
+**Tests that matter:**
+- Any fix keeps `bun run test:editor` and `bun run verify` green.
+
+**Done when:**
+- The agent finishes the task without mentioning the bar covering text or an unclear icon, or the remaining gaps are filed as issues with the product owner's OK.
+
+**Verify:** Seed `pro-org` with a published "Home" page without photos, per the method. The cold agent is told only: "Put two photos of the salon side by side. The photos are in <folder>." Afterwards the storefront shows two photos in one row on desktop, the published `page_content` holds two `/api/files/pages/<orgId>/` URLs, and `page_image` has matching rows. Nothing is simulated except login.
+
+### Log (2026-12-09, `feat(web): label the page editor block bar's Duplicate and Delete where they fit`)
+- Run 1 (bar as shipped in Phase 2): ease 4. The agent added Photos from the Add panel, uploaded Photo 1 through the panel's Add and Photo 2 from the canvas slot, then published. It didn't mention the bar covering text, and it told a photo from the group by the breadcrumb. It called the bar's Duplicate/Delete icons unlabelled (they only had tooltips), which fails Done when.
+- Shipped (product owner's choice, asked twice): Duplicate and Delete show text labels when the labelled bar fits inside the block. Otherwise `useCornerPlacement` sets `data-compact`, which collapses the labels to `sr-only` (icons + tooltips) and caps the bar's width at the block's room, so the parent crumb truncates (down to 48px, about "Pho…"). Only then does the bar go above, always compact. At 1440 wide the labelled bar is 328px and a half-width photo has 280px of room, so a photo in a two-photo row gets icons only.
+- Differs from plan: the bar's `max-w-80` became a 384px cap set in `place()`. A labelled bar above a one-line Text covered the Text above it and broke two "rich text" e2e clicks, hence "always compact when above". The crumbs got `data-block-crumbs` and the e2e fixture `editor.breadcrumb`, because the bar's own text now includes the labels.
+- Run 2 (labelled bar, fresh org): ease 4, task done, and it also set "On a phone" to Side by side. No text was covered, and the breadcrumb helped again. It still found the icon-only bar on a half-width photo unclear ("does trash delete the image or the slot?"). It also reported that a selected Photos block's bar sits on Photo 2 so Photo 2 looks selected, and that in Phone preview the bar covers most of the ~80px-tall photos. With the product owner's OK these were filed as #112, #113 and #114, which settles Done when.
+- Other findings, reproduced and filed with OK: #108 (after an upload from the Photos panel, the next slot's Add is gone; both runs), #109 (a top-level Photos row spans 201–1225 against the Section text's 233–1193), #110 (two "Add Photos" buttons in the accessibility tree, nameless canvas wrappers for Photos/photos), #111 (no prompt for photo descriptions, so `alt=""` is published). Not filed (product owner's call): the hover name tag over the heading under the cursor, the Publish toast over the panel's Move buttons, the Add panel's hint wording, and "On a phone" defaulting to Stacked.
+- Checked in the running app: run 1's published `page_content` held two `/api/files/pages/<orgId>/` URLs matching its two `page_image` rows. The live page had both photos on one row (y=718) at 1440. Labelled bar inside a Section (desktop), compact bar inside a half-width photo with the whole "Photos › Photo 2" crumb, and compact inside a Section in Phone view. No console errors, and the server and web logs were clean. `bun run test:editor` 39/39, `bun run verify` exit 0. Not checked by hand: Tablet view (e2e covers it).
+- Cleanup: a comment on #98 gives the result and links the follow-ups. Seeded orgs `ed13ac67…`, `e49b6fbe…` and `a4062fa8…` were deleted through Better Auth's `organization/delete` (0 rows and 0 `page_image` rows left). Scratch scripts, photos, screenshots, session files and browser logs were removed. Both dev servers were stopped.

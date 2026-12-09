@@ -54,6 +54,20 @@ const box = async (locator: Locator) => {
 	return found;
 };
 
+/** Whether the bar shows the action's name as text, not only as its icon's tooltip. */
+const labelShown = async (bar: Locator, action: string) =>
+	(
+		await box(
+			bar
+				.getByRole("button", { name: action, exact: true })
+				.getByText(action, { exact: true }),
+		)
+	).width > 1;
+
+/** Whether an element shows its whole text, untruncated. */
+const whole = (locator: Locator) =>
+	locator.evaluate((el) => el.scrollWidth <= el.clientWidth);
+
 const overlaps = (a: Box, b: Box) =>
 	a.x < b.x + b.width &&
 	b.x < a.x + a.width &&
@@ -711,7 +725,7 @@ test.describe("action bar", () => {
 
 		await editor.select("gallery-2");
 		await expect(editor.selected).toHaveText("Photo");
-		await expect(editor.actionBar).toHaveText("Photos › Photo 2");
+		await expect(editor.breadcrumb).toHaveText("Photos › Photo 2");
 		await expect(parentCrumb("Photos")).toHaveAttribute(
 			"title",
 			"Select the whole Photos block",
@@ -722,13 +736,17 @@ test.describe("action bar", () => {
 
 		await parentCrumb("Photos").click();
 		await expect(editor.selected).toHaveText("Photos");
-		await expect(editor.actionBar).toHaveText("Section › Photos");
+		await expect(editor.breadcrumb).toHaveText("Section › Photos");
 		await expect(editor.button("Undo")).toBeDisabled();
 
 		await editor.select("intro-title");
-		await expect(editor.actionBar).toHaveText("Section · Welcome in › Heading");
+		await expect(editor.breadcrumb).toHaveText(
+			"Section · Welcome in › Heading",
+		);
 		await editor.select("intro");
-		await expect(editor.actionBar).toHaveText("Section · Welcome in");
+		await expect(editor.breadcrumb).toHaveText("Section · Welcome in");
+		for (const action of ["Duplicate", "Delete"])
+			await expect.poll(() => labelShown(editor.actionBar, action)).toBe(true);
 		await expect(
 			editor.actionBar.getByRole("button", { name: /^Select the whole/ }),
 		).toHaveCount(0);
@@ -765,7 +783,7 @@ test.describe("action bar", () => {
 		}
 	});
 
-	test("a photo wide enough holds the bar in its corner, and a click on the bar's crumb selects no block under it", async ({
+	test("a half-width photo holds the bar in its corner with the whole parent crumb and icon-only actions, and a click on the crumb selects no block under it", async ({
 		pages,
 		editor,
 	}) => {
@@ -773,7 +791,7 @@ test.describe("action bar", () => {
 		await editor.open(pageId);
 
 		await editor.select("gallery-1");
-		await expect(editor.actionBar).toHaveText("Photos › Photo 1");
+		await expect(editor.breadcrumb).toHaveText("Photos › Photo 1");
 		await expect
 			.poll(async () =>
 				inCorner(
@@ -782,11 +800,15 @@ test.describe("action bar", () => {
 				),
 			)
 			.toBe(true);
+		const parentCrumb = editor.actionBar.getByRole("button", {
+			name: "Select the whole Photos block",
+		});
+		expect(await whole(parentCrumb.getByText("Photos"))).toBe(true);
+		for (const action of ["Duplicate", "Delete"])
+			expect(await labelShown(editor.actionBar, action)).toBe(false);
 
-		await editor.actionBar
-			.getByRole("button", { name: "Select the whole Photos block" })
-			.click();
-		await expect(editor.actionBar).toHaveText("Section › Photos");
+		await parentCrumb.click();
+		await expect(editor.breadcrumb).toHaveText("Section › Photos");
 		await expect
 			.poll(async () =>
 				inCorner(
@@ -805,7 +827,7 @@ test.describe("action bar", () => {
 			.getByRole("button", { name: "Select the whole Section block" })
 			.click();
 		await expect(editor.selected).toHaveText("Section");
-		await expect(editor.actionBar).toHaveText("Section");
+		await expect(editor.breadcrumb).toHaveText("Section");
 		await expect(editor.button("Undo")).toBeDisabled();
 	});
 
@@ -832,7 +854,7 @@ test.describe("action bar", () => {
 		await editor.open(pageId);
 
 		await editor.select("row-d");
-		await expect(editor.actionBar).toHaveText("Photos › Photo 4");
+		await expect(editor.breadcrumb).toHaveText("Photos › Photo 4");
 		const photo = await box(editor.block("row-d"));
 		await expect
 			.poll(async () => {

@@ -124,6 +124,8 @@ export function BlockToolbar() {
 
 /** Space between the bar and the selected block's edges, in screen pixels. */
 const BAR_INSET = 8;
+/** The bar's widest, in screen pixels. */
+const BAR_MAX_WIDTH = 384;
 
 /**
  * The id of the block whose overlay holds the bar if that block is selected, null if it isn't, and undefined while
@@ -141,7 +143,8 @@ const blockElement = (bar: HTMLElement, id: string) =>
 
 /**
  * Moves the bar from Puck's spot above the selected block into the block's top-right corner, kept in view while the
- * block scrolls. A block too small to hold the bar keeps it just above, but never above the canvas's top edge.
+ * block scrolls. In a narrow block the action labels collapse to icons (`data-compact`), then the crumbs truncate; a
+ * block too small even for that keeps the compact bar just above, but never above the canvas's top edge.
  * Puck draws a bar for every hovered block too; `selected` tells which one to fill.
  */
 function useCornerPlacement(zoom: number) {
@@ -154,11 +157,21 @@ function useCornerPlacement(zoom: number) {
 		const block = bar && blockId && blockElement(bar, blockId);
 		if (!bar || !block) return;
 		const box = block.getBoundingClientRect();
-		const placed = bar.getBoundingClientRect();
-		const width = bar.offsetWidth / zoom;
-		const height = bar.offsetHeight / zoom;
 		const inset = BAR_INSET / zoom;
-		const fits = width + inset <= box.width && height + inset <= box.height;
+		const room = Math.min(BAR_MAX_WIDTH, (box.width - inset) * zoom);
+		bar.removeAttribute("data-compact");
+		bar.style.maxWidth = "none";
+		bar.toggleAttribute("data-compact", bar.offsetWidth > room);
+		bar.style.maxWidth = `${room}px`;
+		const fits =
+			bar.scrollWidth <= bar.clientWidth &&
+			bar.offsetHeight / zoom + inset <= box.height;
+		if (!fits) {
+			bar.setAttribute("data-compact", "");
+			bar.style.maxWidth = `${BAR_MAX_WIDTH}px`;
+		}
+		const placed = bar.getBoundingClientRect();
+		const height = bar.offsetHeight / zoom;
 		const top = fits
 			? Math.max(
 					box.top,
@@ -221,12 +234,15 @@ function BlockActionBar({
 		<div
 			ref={ref}
 			data-block-bar={selected || undefined}
-			className="absolute top-0 right-0 flex w-max max-w-80 origin-top-right *:min-w-0"
+			className="group absolute top-0 right-0 flex w-max origin-top-right *:min-w-0"
 		>
 			{selected && (
 				<ActionBar>
 					{dragHandle && <ActionBar.Group>{dragHandle}</ActionBar.Group>}
-					<div className="flex min-w-0 items-center whitespace-nowrap px-1 font-medium text-xs">
+					<div
+						data-block-crumbs
+						className="flex min-w-0 items-center whitespace-nowrap px-1 font-medium text-xs [&>button]:min-w-12"
+					>
 						{crumb?.parent && (
 							<>
 								<ActionBar.Action
@@ -247,10 +263,16 @@ function BlockActionBar({
 					</div>
 					<ActionBar.Group>
 						<ActionBar.Action label="Duplicate" onClick={actions.duplicate}>
-							<CopyPlusIcon className="size-4" />
+							<span className="flex items-center gap-1 whitespace-nowrap font-medium text-xs">
+								<CopyPlusIcon aria-hidden className="size-4" />
+								<span className="group-data-compact:sr-only">Duplicate</span>
+							</span>
 						</ActionBar.Action>
 						<ActionBar.Action label="Delete" onClick={actions.remove}>
-							<Trash2Icon className="size-4" />
+							<span className="flex items-center gap-1 whitespace-nowrap font-medium text-xs">
+								<Trash2Icon aria-hidden className="size-4" />
+								<span className="group-data-compact:sr-only">Delete</span>
+							</span>
 						</ActionBar.Action>
 					</ActionBar.Group>
 				</ActionBar>

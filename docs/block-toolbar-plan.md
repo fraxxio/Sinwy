@@ -10,7 +10,9 @@ Run a phase with the `implementation-phase` skill. Finished phases and their log
 | --- | --- | --- | --- | --- |
 | 1 | Breadcrumb name and a labelled parent button in the bar | – | done | `feat(web): name the selected block as a breadcrumb in the page editor's action bar` |
 | 2 | Bar inside the selected block's corner | 1 | done | `feat(web): place the page editor's block bar inside the selected block's corner` |
-| 3 | Usability rerun of task 3, and cleanup (research) | 1, 2 | todo | |
+| 3 | Usability rerun of task 3, and cleanup (research) | 1, 2 | done | `feat(web): label the page editor block bar's Duplicate and Delete where they fit` |
+
+All phases are done. The remaining bar gaps are #112 (icon-only actions on narrow blocks), #113 (a selected Photos block's bar sits on its last photo) and #114 (the bar covers short photos in Phone preview).
 
 ## Decisions
 
@@ -18,51 +20,26 @@ Settled with the product owner. Ask before changing any of them.
 
 - **The bar sits inside the selected block's top-right corner.** It never covers another block, only a corner of the selected one. A block too small to hold the bar keeps it above, as today.
 - **The bar names the selection as a breadcrumb.** A block inside another reads "Parent › Child", for example "Photos › Photo 2". The parent crumb is a button that selects the parent, with the tooltip "Select the whole Photos block", and it replaces Puck's bare up-arrow. A top-level block shows only its own name.
+- **Duplicate and Delete show text labels when they fit** (Phase 3). In a block too narrow for the labelled bar, the labels collapse to icons, then the parent crumb truncates, and only then does the bar move above. A bar above a block is always icon-only.
 
 ### Defaults (not yet confirmed; change only if asked)
 
 1. The parent crumb is the parent's canvas name (`canvasLabel`, e.g. "Section · Find us" or "Photos"). The child crumb is its own name without the "in …" suffix, and a photo in Photos is "Photo N", numbered like the panel's list (`photoSlots`).
-2. The parent crumb truncates first when the bar runs out of room. The child crumb, the drag handle, Duplicate and Delete always stay.
-3. A block is "too small" when the bar, at its final width, doesn't fit inside the block with an 8px inset on the top and right. A photo narrower than the bar therefore keeps it above.
+2. The parent crumb truncates first when the bar runs out of room, down to 48px (about "Pho…"). The child crumb, the drag handle, Duplicate and Delete always stay.
+3. A block is "too small" when the icon-only bar, with the parent crumb at its minimum, doesn't fit inside the block with an 8px inset on the top and right.
 4. The settings panel is unchanged: its heading stays the block's label (the e2e `editor.selected` reads it), and its "Select parent block" button stays.
 5. The hover name tag (`BlockOverlay`) is unchanged.
 
 ## Standing notes
 
-Verified facts and gotchas the remaining phases rely on. Don't check them again. Each phase prunes this list when it finishes.
+Verified facts and gotchas for follow-up work on the bar. Log entries hold the detail.
 
-- **The bar is `BlockActionBar` in `BlockChrome.tsx`** (`chromeOverrides.actionBar`), no Puck patch. The crumbs come from `breadcrumb()` in `block-actions.ts`. Puck's `parentAction` is no longer rendered.
-- **How the bar is placed** (Phase 2 log): `useCornerPlacement` measures the selected `[data-puck-component]` and translates the bar 8 screen px inside its top-right corner, or just above it when the bar plus 8px doesn't fit. It re-places on every render, on scroll (capture, in the iframe) and on resize of the bar or the block. Puck draws a bar in every hovered block's overlay too, so `BlockOverlay` marks its root `data-block-overlay`/`data-selected-block`, and only the selected overlay's bar renders content and `data-block-bar`.
-- **Puck's own `actions` div** keeps an invisible 16×36 iframe-px hit box above the selected block's top-right corner. Clicks there select nothing. It was left alone, because restyling it would mean overriding Puck's class names.
-- **Puck's `ActionBar` parts take few props.** `ActionBar.Action` spreads `aria-*` onto its `<button title={label}>`, but its types refuse `style`, and it overwrites `className`. `ActionBar.Group` and `ActionBar.Label` take no props. Layout therefore lives on our own elements, such as the wrapper's `*:min-w-0`.
-- **Rich text is edited in the settings panel** (custom `richtext` field in `editor-fields.tsx`), not on the canvas, so a bar over the selected block never covers a caret.
-- **The canvas is an iframe.** The bar renders in the iframe's document, so `useCornerPlacement` measures and listens there. The e2e helpers reach it through `editor.canvas`.
-- **e2e:** `editor.selected` is the settings panel's `h2`. The "action bar" describe has `box`, `overlaps` and `inCorner` helpers at module scope. The drag-handle test (`editor.e2e.ts` › on Professional, "…a block moves by its handle") drags `[data-puck-drag-handle]` inside the bar. "Select parent block" is the panel's button, not the bar's. Bar tests live in the "action bar" describe, which has its own seed org, `bar`. `clickPage` is at module scope. Each seed org is a `pro-org` with a page cap, so a new describe that creates pages needs its own seed in `global-setup.ts` and `stack.ts`.
-- **Placement seen in the running app** (Phase 2 verify, desktop zoom ≈0.6): photos, the Photos block and Sections hold the bar inside. A one-line Text (31px tall) is too short, so its bar sits above it, in its Section's top padding beside the heading. The end of the "About us" paragraph stays readable. A 4-photo row has photos too narrow for the bar.
-- **`bun run verify` and `bun run test:editor` on this NixOS box** need a 64-bit `gcc-*-lib/lib` from `/nix/store` on `LD_LIBRARY_PATH` (sharp loads `libstdc++.so.6`), for the backend and for the spec's seeding. `/nix/store/1xw5xccqqh1xw3mvd70hyil6x418wxcm-gcc-14.3.0-lib/lib` works. The spec needs `bun run start:server` (:3001) and `bun run start:web` (:3000) already running.
-- **Task 3 method (from #80 and #87).** A cold agent with the `e2e-test` skill gets owner wording and no UI hints: "Put two photos of the salon side by side. The photos are in <folder>." Seed a published "Home" page with no photos through the API with a scratch script. The page needs an "About us" Section with a paragraph long enough to reach the right edge just above the Photos section. Draw 2–3 photos in Chromium (landscape and portrait, one over 2 MB). Score ease 1–5 and record dead ends. A scratch script must send `origin: http://localhost:3000` with the session cookie, and a Button prop `style` is refused. The last two runs scored 4 and named the bar over the text and "Image"/"Photo" (since renamed) as friction.
-
----
-
-## Phase 3: Usability rerun of task 3, and cleanup (research)
-
-**Goal:** a cold agent reruns task 3 and doesn't mention the toolbar hiding text or an unclear icon (the issue's Done when).
-
-**Files:**
-- Method: Standing notes, "Task 3 method". The dev servers on :3000 and :3001 were already running before Phase 2, and they log to `/tmp/sinwy-web.log` and `/tmp/sinwy-server.log`. Ask the user before stopping them in the final step.
-- Where findings land: `…/page-editor/BlockChrome.tsx` (`BlockActionBar`, `useCornerPlacement`, `BlockOverlay`), `block-actions.ts` (`breadcrumb`, `canvasLabel`). Its e2e tests are in `e2e/editor.e2e.ts`, in the "action bar" describe (seed `bar`).
-- Left from Phase 2's verify, to delete in cleanup: seeded org `ed13ac67-a764-462d-88c0-a49e3d2c6944` (slug `seed-326624e8`) and its page `ad8910e8-b853-4742-9d57-64cc5dce6f0c`, `/tmp/bar-verify/`, and `.playwright-cli/auth/bCTSXFAcwVeZ3EjoeuE0RvS5bUDBIflK.json`.
-
-**Steps:**
-- Run task 3 per the method with a cold agent. Record its path, its ease (1–5), and every moment it hesitated, guessed or clicked the wrong thing, especially around the bar, its crumbs and which thing is selected.
-- Fix small findings here. Ask before filing larger ones as issues. Keep `bun run test:editor` green.
-- Close out this plan's log, and comment on #98 with the result only with the user's approval.
-- Final step: stop every dev server started during this plan's work unless the user asked to keep it running. Delete the scratch seed script, drawn photos, screenshots, browser logs and the seeded orgs.
-
-**Tests that matter:**
-- Any fix keeps `bun run test:editor` and `bun run verify` green.
-
-**Done when:**
-- The agent finishes the task without mentioning the bar covering text or an unclear icon, or the remaining gaps are filed as issues with the product owner's OK.
-
-**Verify:** Seed `pro-org` with a published "Home" page without photos, per the method. The cold agent is told only: "Put two photos of the salon side by side. The photos are in <folder>." Afterwards the storefront shows two photos in one row on desktop, the published `page_content` holds two `/api/files/pages/<orgId>/` URLs, and `page_image` has matching rows. Nothing is simulated except login.
+- **The bar is `BlockActionBar` in `BlockChrome.tsx`** (`chromeOverrides.actionBar`), no Puck patch. The crumbs come from `breadcrumb()` in `block-actions.ts`, inside `[data-block-crumbs]`. Puck's `parentAction` is not rendered.
+- **How the bar is placed:** `useCornerPlacement`'s `place()` measures the selected `[data-puck-component]`. It sets `data-compact` when the labelled bar's natural width exceeds the room, caps `maxWidth` at the room (at most 384 screen px), and translates the bar 8 screen px inside the top-right corner. When it still overflows, or the block is shorter than the bar plus 8px, the bar goes just above, compact. It re-places on every render, on scroll (capture, in the iframe) and on resize of the bar or the block. Only the selected `BlockOverlay`'s bar renders content and `data-block-bar` (Phase 2 log).
+- **Measured at 1440×900, desktop zoom ≈0.6:** the labelled bar is 328 screen px (drag 36, crumbs 128, actions 164). A half-width photo has 280px of room, so it gets icons only. A Section gets labels on desktop and is compact in Phone view. A one-line Text is too short, so its bar sits above it.
+- **Puck's own `actions` div** keeps an invisible 16×36 iframe-px hit box above the selected block's top-right corner. Clicks there select nothing.
+- **Puck's `ActionBar` parts take few props.** `ActionBar.Action` spreads `aria-*` onto its `<button title={label}>` (with `overflow: hidden`, so it can shrink), but its types refuse `style`, and it overwrites `className`. `ActionBar.Group` and `ActionBar.Label` take no props. Style them from our own elements (`[&>button]:…`, `group-data-compact:`).
+- **The canvas is an iframe.** The bar renders in the iframe's document, and the e2e helpers reach it through `editor.canvas`. Rich text is edited in the settings panel, not on the canvas.
+- **e2e:** bar tests are in the "action bar" describe (seed `bar`). Module-scope helpers: `box`, `overlaps`, `inCorner`, `labelShown` (text vs icon-only) and `whole` (untruncated). `editor.breadcrumb` reads the crumbs, and `editor.actionBar` reads the whole bar. `editor.selected` is the settings panel's `h2`. A wider bar above a short block breaks the "rich text" tests' clicks on the Text above, so run the whole `bun run test:editor` after bar changes.
+- **NixOS:** `bun run verify`, `bun run test:editor` and the dev scripts need `LD_LIBRARY_PATH=/nix/store/1xw5xccqqh1xw3mvd70hyil6x418wxcm-gcc-14.3.0-lib/lib` (sharp). A Playwright script outside the repo auto-installs a newer Playwright with no browser, so pass `executablePath: ~/.cache/ms-playwright/chromium-1247/chrome-linux64/chrome`. Never `pkill -f "start:server"` from a shell: the pattern matches that shell's own command line.
+- **Task 3 method (from #80, #87 and #98).** A cold agent with the `e2e-test` skill gets owner wording and no UI hints: "Put two photos of the salon side by side. The photos are in <folder>." It must not read the source, the docs or the tests. Seed a published "Home" page (slug `home`) with Sections "Welcome", "About us" (a long paragraph) and "Find us" through the API with a scratch script that sends `origin: http://localhost:3000` and the session cookie. Draw 2–3 photos in Chromium (landscape and portrait, one over 2 MB). Delete seeded orgs with `POST /api/auth/organization/delete` as the owner. The last four runs all scored 4 (Phase 3 log).
