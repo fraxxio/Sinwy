@@ -36,6 +36,7 @@ export type Stack = {
 	/** The floating action bar over the selected block. */
 	bar: SeededOrg;
 	richText: SeededOrg;
+	toasts: SeededOrg;
 	starter: SeededOrg;
 };
 

@@ -75,6 +75,11 @@ export const editorFor = (page: Page, org: SeededOrg) => {
 		deleteToast: page
 			.locator('[data-slot="toast"]:not([data-ending-style])')
 			.filter({ hasText: /^Deleted / }),
+		/** The open toast whose text includes `text`. */
+		toast: (text: string) =>
+			page
+				.locator('[data-slot="toast"]:not([data-ending-style])')
+				.filter({ hasText: text }),
 		/** Clicks the Delete icon on the Layers row of the top-level block at `index`. */
 		deleteLayer: async (index: number) => {
 			await drawer.getByRole("tab", { name: "Layers" }).click();
