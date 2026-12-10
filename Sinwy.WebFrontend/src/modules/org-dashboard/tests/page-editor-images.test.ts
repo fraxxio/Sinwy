@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
 	type ImageEncoding,
 	MAX_IMAGE_SIDE,
+	newPhotoShape,
 	photoSlots,
 	planImageResize,
 	rowShape,
@@ -97,6 +98,27 @@ describe("rowShape", () => {
 		expect(rowShape("square", [photo("wide")])).toBe("square");
 		expect(rowShape("wide", [photo("square")])).toBe("square");
 		expect(rowShape("wide", [photo("auto")])).toBe("square");
+	});
+});
+
+describe("newPhotoShape", () => {
+	const filled = (aspect: string) => ({ src: "/a.jpg", aspect });
+
+	it("takes the shape every photo in the row shares, filled or empty", () => {
+		expect(newPhotoShape([filled("wide"), filled("wide")])).toBe("wide");
+		expect(newPhotoShape([{ aspect: "auto" }, { aspect: "auto" }])).toBe(
+			"auto",
+		);
+		expect(newPhotoShape([filled("square"), { aspect: "square" }])).toBe(
+			"square",
+		);
+	});
+
+	it("is Square for a mixed row, an empty row or an unknown shape", () => {
+		expect(newPhotoShape([filled("wide"), filled("square")])).toBe("square");
+		expect(newPhotoShape([])).toBe("square");
+		expect(newPhotoShape([{ aspect: "tall" }, {}])).toBe("square");
+		expect(newPhotoShape([{}, {}])).toBe("square");
 	});
 });
 

@@ -22,6 +22,7 @@ import {
 	ROOT_ZONE,
 	readingOrder,
 	refusedDropNotice,
+	removeKeepsSelection,
 	type Selector,
 	stepInReadingOrder,
 	zoneContent,
@@ -277,6 +278,88 @@ describe("keyboard edits", () => {
 			},
 			{ type: "setUi", ui: { itemSelector: null } },
 		]);
+	});
+});
+
+describe("panel photos", () => {
+	const image = (id: string, aspect = "wide") =>
+		block("Image", id, { src: `/${id}.jpg`, alt: "", aspect });
+	const page = (items: BlockNode[]) => [
+		block("Section", "section-1", {
+			items: [
+				block("Heading", "heading-1", { text: "Gallery" }),
+				block("Photos", "photos-1", { gap: "medium", items }),
+			],
+		}),
+	];
+	const photosAt = { zone: "section-1:items", index: 1 };
+
+	it("adds an empty photo at the end in the row's shape, selected, in one edit", () => {
+		const { actions, dispatched } = fakePuck(
+			page([image("a"), image("b")]),
+			photosAt,
+		);
+		const id = actions.addPhoto("photos-1");
+		expect(id).toStartWith("Image-");
+		const at = { zone: "photos-1:items", index: 2 };
+		expect(dispatched).toEqual([
+			{
+				type: "insert",
+				componentType: "Image",
+				destinationZone: at.zone,
+				destinationIndex: at.index,
+				id: id as string,
+			},
+			{
+				type: "replace",
+				destinationZone: at.zone,
+				destinationIndex: at.index,
+				data: {
+					type: "Image",
+					props: expect.objectContaining({ id, src: "", aspect: "wide" }),
+				},
+				ui: { itemSelector: at },
+			},
+		]);
+		const added = fakePuck(page([image("a"), image("b", "auto")]), photosAt);
+		added.actions.addPhoto("photos-1");
+		expect(added.dispatched[1]).toMatchObject({
+			data: { props: { aspect: "square" } },
+		});
+	});
+
+	it("refuses a block that isn't Photos and a Photos block at the limit", () => {
+		const full = Array.from({ length: 8 }, (_, i) => image(`p${i}`));
+		const { actions, dispatched } = fakePuck(page(full), photosAt);
+		expect(actions.addPhoto("photos-1")).toBeNull();
+		expect(actions.addPhoto("section-1")).toBeNull();
+		expect(actions.addPhoto("missing")).toBeNull();
+		expect(dispatched).toEqual([]);
+	});
+
+	it("removes a photo with one plain remove, but never the last one", () => {
+		const two = fakePuck(page([image("a"), image("b")]), photosAt);
+		two.actions.removePhoto("b");
+		expect(two.dispatched).toEqual([
+			{ type: "remove", zone: "photos-1:items", index: 1 },
+		]);
+		const one = fakePuck(page([image("a")]), photosAt);
+		one.actions.removePhoto("a");
+		one.actions.removePhoto("missing");
+		expect(one.dispatched).toEqual([]);
+	});
+
+	it("keeps the selection only when the removed block was inside it", () => {
+		const content = page([image("a"), image("b")]);
+		const photo = { zone: "photos-1:items", index: 0 };
+		const keeps = (selected: Selector | null, removed: Selector) =>
+			removeKeepsSelection(content, selected, removed);
+		expect(keeps(photosAt, photo)).toBe(true);
+		expect(keeps({ zone: ROOT_ZONE, index: 0 }, photo)).toBe(true);
+		expect(keeps(photosAt, photosAt)).toBe(false);
+		expect(keeps(photosAt, { zone: "section-1:items", index: 0 })).toBe(false);
+		expect(keeps(photo, { zone: "photos-1:items", index: 1 })).toBe(false);
+		expect(keeps(null, photo)).toBe(false);
 	});
 });
 

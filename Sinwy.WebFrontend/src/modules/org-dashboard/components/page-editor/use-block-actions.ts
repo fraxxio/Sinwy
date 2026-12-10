@@ -1,9 +1,10 @@
 import { type ComponentData, type PuckApi, useGetPuck } from "@puckeditor/core";
-import type { BlockNode } from "@sinwy/shared";
+import { BLOCKS, type BlockNode, ownEntry } from "@sinwy/shared";
 import { useEffect, useEffectEvent, useMemo } from "react";
 import { toast } from "#/shared/components/ui/toast";
 import {
 	cloneBlock,
+	findBlock,
 	moveTarget,
 	newBlockId,
 	parentSelector,
@@ -11,15 +12,18 @@ import {
 	ROOT_ZONE,
 	refusedDropNotice,
 	type Selector,
+	selectorFor,
 	stepInReadingOrder,
 	WRAPPER,
+	zoneContent,
 } from "./block-actions";
 import { splitDeleteEntry } from "./delete-history";
 import { useCanvasDocument } from "./EditorCanvas";
+import { newPhotoShape, PANEL_PHOTO_LIMIT } from "./images";
 
 /** Scrolls the canvas to a block once Puck has rendered it, unless it's already in view. */
 function scrollToBlock(id: string, timeoutMs = 3_000) {
-	const frame = document.querySelector<HTMLIFrameElement>(
+	const frame = globalThis.document?.querySelector<HTMLIFrameElement>(
 		"iframe#preview-frame",
 	);
 	const doc = frame?.contentDocument;
@@ -169,6 +173,52 @@ export function blockActions(getPuck: () => PuckApi) {
 				zone: current.at.zone,
 				index: current.at.index,
 			});
+		},
+		/**
+		 * Adds an empty photo at the end of a Photos block, in the row's shape, selects it and scrolls to it. Returns
+		 * its id; `null` when the id isn't a Photos block or it already holds the panel's limit.
+		 */
+		addPhoto: (photosId: string): string | null => {
+			const { appState, dispatch } = getPuck();
+			const content = appState.data.content as BlockNode[];
+			if (findBlock(content, photosId)?.type !== "Photos") return null;
+			const zone = `${photosId}:items`;
+			const photos = zoneContent(content, zone) ?? [];
+			if (photos.length >= PANEL_PHOTO_LIMIT) return null;
+			const id = newBlockId("Image");
+			const at = { zone, index: photos.length };
+			const photo = {
+				type: "Image",
+				props: {
+					...ownEntry(BLOCKS, "Image")?.defaults,
+					id,
+					aspect: newPhotoShape(photos.map((item) => item.props)),
+				},
+			};
+			dispatch({
+				type: "insert",
+				componentType: photo.type,
+				destinationZone: zone,
+				destinationIndex: at.index,
+				id,
+			});
+			dispatch({
+				type: "replace",
+				destinationZone: zone,
+				destinationIndex: at.index,
+				data: photo as ComponentData,
+				ui: { itemSelector: at },
+			});
+			scrollToBlock(id);
+			return id;
+		},
+		/** Deletes a photo from its Photos block, unless it's the last one there. */
+		removePhoto: (id: string) => {
+			const { appState, dispatch } = getPuck();
+			const content = appState.data.content as BlockNode[];
+			const at = selectorFor(content, id);
+			if (!at || (zoneContent(content, at.zone)?.length ?? 0) < 2) return;
+			dispatch({ type: "remove", zone: at.zone, index: at.index });
 		},
 		selectParent: () => {
 			const current = selected();

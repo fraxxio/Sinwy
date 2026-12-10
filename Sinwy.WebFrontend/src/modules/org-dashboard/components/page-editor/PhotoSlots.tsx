@@ -1,14 +1,16 @@
 import type { BlockNode } from "@sinwy/shared";
+import { PlusIcon, Trash2Icon } from "lucide-react";
 import { use, useRef } from "react";
 import { Button } from "#/shared/components/ui/button";
 import { usePuck } from "./editor-config";
 import { EditorUploadsContext, useWriteImage } from "./image-field";
-import { photoSlots } from "./images";
+import { PANEL_PHOTO_LIMIT, photoSlots } from "./images";
 import { useBlockActions } from "./use-block-actions";
 
 /**
- * With a Photos block selected: how to fill its photos, and a row per photo that selects it. "Add" also opens the
- * file picker; its input stays mounted once the selection moves to that photo, so the upload lands there.
+ * With a Photos block selected: how to fill its photos, a row per photo that selects or removes it, and a button
+ * that adds one. Adding opens the file picker; its input stays mounted once the selection moves to that photo, so
+ * the upload lands there.
  */
 export function PhotoSlots() {
 	const selected = usePuck((s) => s.selectedItem);
@@ -26,8 +28,14 @@ export function PhotoSlots() {
 		);
 	};
 
-	const slots =
-		selected?.type === "Photos" ? photoSlots(selected as BlockNode) : null;
+	const pick = (id: string) => {
+		if (!uploads) return;
+		target.current = id;
+		fileInput.current?.click();
+	};
+
+	const photos = selected?.type === "Photos" ? (selected as BlockNode) : null;
+	const slots = photos && photoSlots(photos);
 
 	return (
 		<>
@@ -76,19 +84,44 @@ export function PhotoSlots() {
 										className="ml-auto"
 										aria-label={`${action} ${name}`}
 										onClick={() => {
-											if (!slot.src && uploads) {
-												target.current = slot.id;
-												fileInput.current?.click();
-											}
+											if (!slot.src) pick(slot.id);
 											actions.show(slot.id);
 										}}
 									>
 										{action}
 									</Button>
+									{slots.length > 1 && (
+										<Button
+											variant="ghost"
+											size="icon-xs"
+											aria-label={`Remove ${name}`}
+											onClick={() => actions.removePhoto(slot.id)}
+										>
+											<Trash2Icon aria-hidden />
+										</Button>
+									)}
 								</li>
 							);
 						})}
 					</ul>
+					{slots.length < PANEL_PHOTO_LIMIT ? (
+						<Button
+							variant="outline"
+							size="sm"
+							className="justify-self-start"
+							onClick={() => {
+								const id = actions.addPhoto(photos.props.id);
+								if (id) pick(id);
+							}}
+						>
+							<PlusIcon aria-hidden data-icon="inline-start" />
+							Add another photo
+						</Button>
+					) : (
+						<p className="text-muted-foreground text-sm">
+							A Photos block holds up to {PANEL_PHOTO_LIMIT} photos.
+						</p>
+					)}
 				</section>
 			)}
 		</>
