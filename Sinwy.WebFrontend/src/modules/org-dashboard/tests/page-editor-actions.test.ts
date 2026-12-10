@@ -545,6 +545,15 @@ describe("deletedNotice", () => {
 		});
 	});
 
+	it("numbers a photo in a Photos block as the panel lists it", () => {
+		const two = photos(2);
+		expect(
+			deletedNotice([two], (two.props["items"] as BlockNode[])[1] as BlockNode),
+		).toEqual({
+			title: "Deleted Photo 2",
+		});
+	});
+
 	it("gives a single block a title and no description", () => {
 		const hours = block("Heading", "hours", { text: "Opening hours" });
 		const findUs = section();

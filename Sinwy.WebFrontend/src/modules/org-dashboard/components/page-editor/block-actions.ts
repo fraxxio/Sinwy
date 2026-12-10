@@ -226,9 +226,11 @@ export function deletedNotice(
 		parent && titleHeading(parent, blocks)?.props.id === block.props.id;
 	const name = titledParent
 		? `${labelOf(block.type, blocks)} · ${blockTitle(parent, blocks)}`
-		: (canvasLabel(content, block.props.id, blocks) ??
-			blockTitle(block, blocks) ??
-			labelOf(block.type, blocks));
+		: parent?.type === "Photos"
+			? ownName(block, parent, blocks)
+			: (canvasLabel(content, block.props.id, blocks) ??
+				blockTitle(block, blocks) ??
+				labelOf(block.type, blocks));
 	const title = `Deleted ${name}`;
 	const held = inside(block, blocks);
 	const photos = held.filter(({ type }) => type === "Image").length;

@@ -1,6 +1,6 @@
 import type { BlockNode } from "@sinwy/shared";
 import { PlusIcon, Trash2Icon } from "lucide-react";
-import { use, useRef } from "react";
+import { use, useEffect, useRef } from "react";
 import { Button } from "#/shared/components/ui/button";
 import { usePuck } from "./editor-config";
 import { EditorUploadsContext, useWriteImage } from "./image-field";
@@ -19,6 +19,8 @@ export function PhotoSlots() {
 	const write = useWriteImage();
 	const fileInput = useRef<HTMLInputElement>(null);
 	const target = useRef<string | null>(null);
+	const list = useRef<HTMLUListElement>(null);
+	const refocusRow = useRef<number | null>(null);
 
 	const upload = (file: File) => {
 		const id = target.current;
@@ -36,6 +38,16 @@ export function PhotoSlots() {
 
 	const photos = selected?.type === "Photos" ? (selected as BlockNode) : null;
 	const slots = photos && photoSlots(photos);
+	const count = slots?.length ?? 0;
+
+	// The Remove button leaves with its row, so focus moves to the row now in its place
+	useEffect(() => {
+		const index = refocusRow.current;
+		refocusRow.current = null;
+		if (index === null || !count) return;
+		const row = list.current?.children[Math.min(index, count - 1)];
+		row?.querySelector<HTMLButtonElement>("button:last-of-type")?.focus();
+	}, [count]);
 
 	return (
 		<>
@@ -59,8 +71,8 @@ export function PhotoSlots() {
 					<p className="text-muted-foreground text-sm">
 						Click a photo on the page, or pick one below, to add or change it.
 					</p>
-					<ul className="grid gap-2">
-						{slots.map((slot) => {
+					<ul ref={list} className="grid gap-2">
+						{slots.map((slot, index) => {
 							const name = `Photo ${slot.number}`;
 							const action = slot.src ? "Change" : "Add";
 							return (
@@ -95,7 +107,10 @@ export function PhotoSlots() {
 											variant="ghost"
 											size="icon-xs"
 											aria-label={`Remove ${name}`}
-											onClick={() => actions.removePhoto(slot.id)}
+											onClick={() => {
+												refocusRow.current = index;
+												actions.removePhoto(slot.id);
+											}}
 										>
 											<Trash2Icon aria-hidden />
 										</Button>

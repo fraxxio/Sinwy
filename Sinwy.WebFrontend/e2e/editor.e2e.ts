@@ -1762,7 +1762,7 @@ test.describe("photos", () => {
 			]);
 		});
 
-		test("Remove Photo N deletes it with the toast's Undo and keeps Photos selected, never removes the last photo, and Add stops at 8", async ({
+		test("Remove Photo N deletes it with the toast's Undo, keeps Photos selected and focus in the list, never removes the last photo, and Add stops at 8", async ({
 			page,
 			pages,
 			editor,
@@ -1777,9 +1777,12 @@ test.describe("photos", () => {
 
 			await selectPhotos(editor);
 			await list.getByRole("button", { name: "Remove Photo 1" }).click();
-			await expect(editor.deleteToast).toContainText("Deleted Photo");
+			await expect(editor.deleteToast).toContainText("Deleted Photo 1");
 			await expect(editor.selected).toHaveText("Photos");
 			await expect(rows).toHaveText([/^Photo 1\s*Change/, /^Photo 2\s*Change/]);
+			await expect(
+				list.getByRole("button", { name: "Remove Photo 1" }),
+			).toBeFocused();
 			await expect(editor.block("photo-1")).toHaveCount(0);
 			await expect.poll(ids).toEqual(["photo-2", "photo-3"]);
 
@@ -1789,7 +1792,13 @@ test.describe("photos", () => {
 			await expect.poll(ids).toEqual(["photo-1", "photo-2", "photo-3"]);
 
 			await list.getByRole("button", { name: "Remove Photo 3" }).click();
+			await expect(
+				list.getByRole("button", { name: "Remove Photo 2" }),
+			).toBeFocused();
 			await list.getByRole("button", { name: "Remove Photo 2" }).click();
+			await expect(
+				list.getByRole("button", { name: "Change Photo 1" }),
+			).toBeFocused();
 			await expect(editor.selected).toHaveText("Photos");
 			await expect(rows).toHaveText([/^Photo 1\s*Change/]);
 			await expect(removeButtons).toHaveCount(0);
