@@ -209,7 +209,7 @@ function LeftPanel() {
 	return (
 		<aside
 			aria-label="Blocks"
-			className="flex w-72 shrink-0 flex-col border-r bg-card"
+			className="flex w-(--editor-blocks-w) shrink-0 flex-col border-r bg-card"
 		>
 			<Tabs defaultValue="add" className="flex min-h-0 flex-1 flex-col gap-0">
 				<div className="border-b p-2">
@@ -239,7 +239,7 @@ function RightPanel() {
 	return (
 		<aside
 			aria-label="Block settings"
-			className="flex w-80 shrink-0 flex-col border-l bg-card"
+			className="flex w-(--editor-settings-w) shrink-0 flex-col border-l bg-card"
 		>
 			{hasSelection ? (
 				<>

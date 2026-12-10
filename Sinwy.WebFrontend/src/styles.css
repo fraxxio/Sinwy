@@ -21,6 +21,7 @@
 		}
 	}
 }
+@custom-variant bottom-toasts (:root:has([data-slot="page-editor"]) &);
 @plugin "@tailwindcss/typography";
 
 @theme {
@@ -139,9 +140,14 @@
 	--glass-highlight: rgba(255, 255, 255, 0.4);
 }
 
-/* The editor's header holds the save status; toasts open below it */
+/* The page editor's side panels; its toasts open centred over the canvas between them */
 :root:has([data-slot="page-editor"]) {
-	--toast-top: 4.5rem;
+	--editor-blocks-w: 18rem;
+	--editor-settings-w: 20rem;
+	/* The canvas's p-6 */
+	--toast-bottom: 1.5rem;
+	--toast-left: calc(var(--editor-blocks-w) + var(--toast-bottom));
+	--toast-right: calc(var(--editor-settings-w) + var(--toast-bottom));
 }
 
 /* ------------------------------------------------------------------ */

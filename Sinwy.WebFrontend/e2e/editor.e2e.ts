@@ -74,6 +74,28 @@ const overlaps = (a: Box, b: Box) =>
 	a.y < b.y + b.height &&
 	b.y < a.y + a.height;
 
+/**
+ * Whether the toast sits centred in the canvas column: below the header, between the Blocks and Block settings
+ * panels, and above the window's bottom edge.
+ */
+const overCanvas = async (editor: Editor, toast: Locator) => {
+	const [shown, drawer, settings, header] = await Promise.all([
+		box(toast),
+		box(editor.drawer),
+		box(editor.settings),
+		box(editor.page.getByRole("banner")),
+	]);
+	const left = drawer.x + drawer.width;
+	const windowHeight = editor.page.viewportSize()?.height ?? 0;
+	return (
+		shown.x >= left &&
+		shown.x + shown.width <= settings.x &&
+		Math.abs(shown.x + shown.width / 2 - (left + settings.x) / 2) <= 1 &&
+		shown.y >= header.y + header.height &&
+		shown.y + shown.height <= windowHeight
+	);
+};
+
 /** Whether `bar` sits inside `block`, 8px in from its top and right edges. */
 const inCorner = (bar: Box, block: Box) =>
 	Math.abs(bar.y - (block.y + 8)) <= 1 &&
@@ -388,6 +410,34 @@ test.describe("deleting", () => {
 		await expect(editor.deleteToast).toHaveCount(0);
 		await expect(editor.block("photo-2")).toBeVisible();
 		await expect.poll(() => pages.saved(pageId)).toEqual(before);
+	});
+
+	test("the toast opens over the canvas, and Select parent block beside it works and keeps it open", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create([
+			section("intro", [
+				heading("intro-title", "Welcome in"),
+				photoBlock("intro-photo", "/logo512.png"),
+				photoBlock("spare-photo", "/logo512.png"),
+			]),
+		]);
+		await editor.open(pageId);
+
+		await editor.block("spare-photo").click();
+		await editor.settings
+			.getByRole("button", { name: "Delete", exact: true })
+			.click();
+		await expect(editor.deleteToast).toContainText("Deleted Photo");
+		await expect.poll(() => overCanvas(editor, editor.deleteToast)).toBe(true);
+
+		await editor.block("intro-photo").click();
+		await expect(editor.selected).toHaveText("Photo");
+		await editor.button("Select parent block").click();
+		await expect(editor.selected).toHaveText("Section");
+		await expect(editor.deleteToast).toBeVisible();
+		expect(await overCanvas(editor, editor.deleteToast)).toBe(true);
 	});
 
 	test("the settings panel, the Layers row and the Delete key show the same toast", async ({
@@ -1121,6 +1171,106 @@ test.describe("autosave", () => {
 		await expect(editor.status).toHaveText("Saved");
 		await expect(page.getByText("Changes saved")).toHaveCount(0);
 		expect(await savedTitle()).toBe("Welcome to the salon today");
+	});
+});
+
+test.describe("toast placement", () => {
+	test.use({ seed: "toasts" });
+
+	test("the publish toast leaves Move up and Move down in the settings panel uncovered and working", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create([
+			section("intro", [
+				heading("one", "One"),
+				heading("two", "Two"),
+				heading("three", "Three"),
+			]),
+		]);
+		await editor.open(pageId);
+		await editor.block("two").click();
+		await expect(editor.selected).toHaveText("Heading");
+
+		await editor.button("Publish").click();
+		const published = editor.toast("Page published");
+		await expect(published).toBeVisible();
+		await expect.poll(() => overCanvas(editor, published)).toBe(true);
+
+		await editor.button("Move up").click();
+		await expect(editor.button("Move up")).toBeDisabled();
+		await editor.button("Move down").click();
+		await expect(editor.button("Move up")).toBeEnabled();
+		await expect(published).toBeVisible();
+	});
+
+	test("a delete toast and a publish toast stack upward inside the canvas column", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create([
+			section("intro", [
+				heading("title", "Welcome"),
+				heading("spare", "Spare"),
+			]),
+		]);
+		await editor.open(pageId);
+		await editor.block("spare").click();
+		await editor.settings
+			.getByRole("button", { name: "Delete", exact: true })
+			.click();
+		await expect(editor.deleteToast).toBeVisible();
+		await editor.button("Publish").click();
+		const published = editor.toast("Page published");
+		await expect(published).toBeVisible();
+		await expect(editor.deleteToast).toBeVisible();
+
+		for (const toast of [published, editor.deleteToast])
+			await expect.poll(() => overCanvas(editor, toast)).toBe(true);
+		// Collapsed, the older toast peeks out above the newer one
+		await expect
+			.poll(
+				async () =>
+					(await box(editor.deleteToast)).y < (await box(published)).y,
+			)
+			.toBe(true);
+
+		await published.hover();
+		await expect
+			.poll(async () => {
+				const older = await box(editor.deleteToast);
+				return older.y + older.height <= (await box(published)).y;
+			})
+			.toBe(true);
+		for (const toast of [published, editor.deleteToast])
+			expect(await overCanvas(editor, toast)).toBe(true);
+	});
+
+	test("outside the editor, the detail page's Page saved toast still opens top-right", async ({
+		page,
+		org,
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create(welcome());
+		await page.goto(`/dashboard/${org.slug}/pages/${pageId}`);
+		await page.getByLabel("Title", { exact: true }).fill("Renamed page");
+		await editor.button("Save changes").click();
+		const saved = editor.toast("Page saved");
+		await expect(saved).toBeVisible();
+
+		const windowWidth = page.viewportSize()?.width ?? 0;
+		await expect
+			.poll(async () => {
+				const shown = await box(saved);
+				return (
+					shown.y >= 0 &&
+					shown.y < 100 &&
+					shown.x > windowWidth / 2 &&
+					shown.x + shown.width > windowWidth - 100
+				);
+			})
+			.toBe(true);
 	});
 });
 
