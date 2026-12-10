@@ -44,10 +44,10 @@ const splitZone = (zone: string) => {
 	return { parentId: zone.slice(0, split), slot: zone.slice(split + 1) };
 };
 
-function findBlock(
+export function findBlock(
 	content: readonly BlockNode[],
 	id: string,
-	blocks: Blocks,
+	blocks: Blocks = BLOCKS,
 ): BlockNode | undefined {
 	for (const block of content) {
 		if (block.props.id === id) return block;
@@ -71,6 +71,28 @@ export function zoneContent(
 	return parent && slotsOf(parent, blocks).includes(slot)
 		? childrenIn(parent, slot)
 		: undefined;
+}
+
+/**
+ * Whether the selection still points at the same block after the block at `removed` goes: only when it was inside the
+ * selected block. Puck's remove leaves the selector as it was, so otherwise it lands on another block or on none.
+ */
+export function removeKeepsSelection(
+	content: readonly BlockNode[],
+	selected: { zone?: string; index: number } | null,
+	removed: Selector,
+	blocks: Blocks = BLOCKS,
+): boolean {
+	const owner =
+		selected?.zone &&
+		zoneContent(content, selected.zone, blocks)?.[selected.index];
+	const gone = zoneContent(content, removed.zone, blocks)?.[removed.index];
+	return (
+		!!owner &&
+		!!gone &&
+		owner.props.id !== gone.props.id &&
+		!!findBlock([owner], gone.props.id, blocks)
+	);
 }
 
 /** Whether a zone's `allow` list lets a block type in, as the server checks it on save. */
@@ -204,9 +226,11 @@ export function deletedNotice(
 		parent && titleHeading(parent, blocks)?.props.id === block.props.id;
 	const name = titledParent
 		? `${labelOf(block.type, blocks)} · ${blockTitle(parent, blocks)}`
-		: (canvasLabel(content, block.props.id, blocks) ??
-			blockTitle(block, blocks) ??
-			labelOf(block.type, blocks));
+		: parent?.type === "Photos"
+			? ownName(block, parent, blocks)
+			: (canvasLabel(content, block.props.id, blocks) ??
+				blockTitle(block, blocks) ??
+				labelOf(block.type, blocks));
 	const title = `Deleted ${name}`;
 	const held = inside(block, blocks);
 	const photos = held.filter(({ type }) => type === "Image").length;

@@ -52,6 +52,26 @@ export const rowShape = (
 		? "wide"
 		: "square";
 
+/** How many photos the Photos panel lets a block reach; stored pages and drags may hold more. */
+export const PANEL_PHOTO_LIMIT = 8;
+
+const SHAPES: readonly unknown[] = [
+	"wide",
+	"square",
+	"auto",
+] satisfies ImageShape[];
+
+/** A photo added to a row takes the shape every photo in it shares, otherwise Square. */
+export const newPhotoShape = (
+	photos: readonly Record<string, unknown>[],
+): ImageShape => {
+	const shared = photos[0]?.["aspect"];
+	return SHAPES.includes(shared) &&
+		photos.every((photo) => photo["aspect"] === shared)
+		? (shared as ImageShape)
+		: "square";
+};
+
 export type ShrunkImage = { blob: Blob; width: number; height: number };
 
 export type ShrinkResult =
