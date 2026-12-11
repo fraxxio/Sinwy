@@ -88,16 +88,30 @@ describe("rowShape", () => {
 	});
 
 	it("stays wide while every photo is landscape, ignoring empty slots", () => {
-		expect(rowShape("wide", [])).toBe("wide");
-		expect(rowShape("wide", [{ src: "", aspect: "square" }])).toBe("wide");
-		expect(rowShape("wide", [photo("wide"), { aspect: "auto" }])).toBe("wide");
+		expect(rowShape("wide", "square", [])).toBe("wide");
+		expect(rowShape("wide", "square", [{ src: "", aspect: "square" }])).toBe(
+			"wide",
+		);
+		expect(rowShape("wide", "wide", [photo("wide"), { aspect: "auto" }])).toBe(
+			"wide",
+		);
 	});
 
 	it("turns square when the new photo or any other one isn't landscape", () => {
-		expect(rowShape("auto", [])).toBe("square");
-		expect(rowShape("square", [photo("wide")])).toBe("square");
-		expect(rowShape("wide", [photo("square")])).toBe("square");
-		expect(rowShape("wide", [photo("auto")])).toBe("square");
+		expect(rowShape("auto", "square", [])).toBe("square");
+		expect(rowShape("square", "wide", [photo("wide")])).toBe("square");
+		expect(rowShape("wide", "wide", [photo("square")])).toBe("square");
+		expect(rowShape("wide", "square", [photo("auto")])).toBe("square");
+	});
+
+	it("keeps Original while the uploaded slot and every other photo have it", () => {
+		expect(rowShape("wide", "auto", [])).toBe("auto");
+		expect(rowShape("wide", "auto", [photo("auto"), { aspect: "auto" }])).toBe(
+			"auto",
+		);
+		expect(rowShape("square", "auto", [photo("auto")])).toBe("auto");
+		expect(rowShape("wide", "auto", [photo("wide")])).toBe("wide");
+		expect(rowShape("wide", "wide", [photo("auto")])).toBe("square");
 	});
 });
 

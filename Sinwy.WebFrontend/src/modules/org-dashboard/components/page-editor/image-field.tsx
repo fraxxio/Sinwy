@@ -17,6 +17,7 @@ import { Input } from "#/shared/components/ui/input";
 import { cn } from "#/shared/lib/utils";
 import { EditorField, usePuck } from "./editor-fields";
 import { type ImageShape, rowShape } from "./images";
+import { photosRowOf } from "./photo-row";
 import { isBusy, type Uploads } from "./uploads";
 
 export const EditorUploadsContext = createContext<Uploads | null>(null);
@@ -32,40 +33,29 @@ const noUploads = () => () => {};
 export function useWriteImage() {
 	const getPuck = useGetPuck();
 	return (blockId: string, name: string, src: string, shape: ImageShape) => {
-		const { dispatch, getItemBySelector, getSelectorForId } = getPuck();
-		const at = getSelectorForId(blockId);
-		const item = at && getItemBySelector(at);
+		const puck = getPuck();
+		const at = puck.getSelectorForId(blockId);
+		const item = at && puck.getItemBySelector(at);
 		if (!at || !item) return false;
-		const [parentId = "", slot = ""] = at.zone.split(":");
-		const rowAt = getSelectorForId(parentId);
-		const row = rowAt && getItemBySelector(rowAt);
-		if (rowAt && row?.type === "Photos") {
-			const photos = row.props[slot] as ComponentData[];
+		const row = photosRowOf(puck, blockId);
+		if (row) {
 			const aspect = rowShape(
 				shape,
-				photos
+				item.props["aspect"],
+				row.photos
 					.filter((p) => p.props.id !== blockId)
 					.map(({ props }) => ({ src: props["src"], aspect: props["aspect"] })),
 			);
-			dispatch({
-				type: "replace",
-				destinationZone: rowAt.zone,
-				destinationIndex: rowAt.index,
-				data: {
-					...row,
+			row.replace(
+				row.photos.map((p) => ({
+					...p,
 					props: {
-						...row.props,
-						[slot]: photos.map((p) => ({
-							...p,
-							props: {
-								...p.props,
-								...(p.props.id === blockId && { [name]: src }),
-								aspect,
-							},
-						})),
+						...p.props,
+						...(p.props.id === blockId && { [name]: src }),
+						aspect,
 					},
-				},
-			});
+				})),
+			);
 			return true;
 		}
 		const fields = (BLOCKS as Blocks)[item.type]?.fields ?? {};
@@ -77,7 +67,7 @@ export function useWriteImage() {
 				...("aspect" in fields && { aspect: shape }),
 			},
 		};
-		dispatch({
+		puck.dispatch({
 			type: "replace",
 			destinationZone: at.zone,
 			destinationIndex: at.index,

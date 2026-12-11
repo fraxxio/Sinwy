@@ -1591,6 +1591,94 @@ test.describe("photos", () => {
 		expect(JSON.stringify(photos)).not.toMatch(/blob:|data:/);
 	});
 
+	test("a Shape picked on one photo sets the whole Photos row in one undo step, an upload into an Original row keeps Original, and a Photo outside a row changes alone", async ({
+		page,
+		pages,
+		editor,
+	}) => {
+		const filled = (id: string): Block => ({
+			type: "Image",
+			props: { id, src: "/logo512.png", alt: "", aspect: "wide" },
+		});
+		const pageId = await pages.create([
+			section("gallery", [
+				{
+					type: "Photos",
+					props: {
+						id: "photos",
+						gap: "medium",
+						phoneLayout: "stack",
+						items: [filled("photo-1"), filled("photo-2")],
+					},
+				},
+				filled("single"),
+			]),
+		]);
+		await editor.open(pageId);
+		const shape = editor.settings.getByRole("combobox", { name: "Shape" });
+		const rowLine = editor.settings.getByText(
+			"Every photo in this row uses this shape.",
+		);
+		const img = (id: string) => editor.block(id).locator("img");
+		const chooseShape = async (option: string) => {
+			await shape.click();
+			await page.getByRole("option", { name: option, exact: true }).click();
+		};
+
+		await editor.block("photo-2").click();
+		await expect(shape).toContainText("Wide");
+		await expect(rowLine).toBeVisible();
+		await chooseShape("Original");
+		await expect(shape).toContainText("Original");
+		for (const id of ["photo-1", "photo-2"])
+			await expect(img(id)).not.toHaveClass(/aspect-video/);
+		await expect(img("single")).toHaveClass(/aspect-video/);
+
+		await editor.button("Undo").click();
+		await expect(shape).toContainText("Wide");
+		for (const id of ["photo-1", "photo-2"])
+			await expect(img(id)).toHaveClass(/aspect-video/);
+		await editor.button("Redo").click();
+		await expect(shape).toContainText("Original");
+		await editor.block("photo-1").click();
+		await expect(shape).toContainText("Original");
+		await expect(rowLine).toBeVisible();
+
+		await editor.save();
+		const aspects = async () => {
+			const [gallery] = await pages.saved(pageId);
+			const [photos, single] = (gallery?.props["items"] ?? []) as Block[];
+			return [
+				...((photos?.props["items"] ?? []) as Block[]),
+				...(single ? [single] : []),
+			].map((block) => block.props["aspect"]);
+		};
+		expect(await aspects()).toEqual(["auto", "auto", "wide"]);
+
+		await editor.block("photo-2").click();
+		await editor.settings.getByLabel("Upload photo").setInputFiles({
+			name: "salon.jpg",
+			mimeType: "image/jpeg",
+			buffer: await jpeg(page, 1600, 900),
+		});
+		await expect(img("photo-2")).toHaveAttribute(
+			"src",
+			/\/api\/files\/pages\//,
+		);
+		await expect(shape).toContainText("Original");
+		await expect(img("photo-1")).not.toHaveClass(/aspect-/);
+
+		await editor.block("single").click();
+		await expect(editor.selected).toHaveText("Photo");
+		await expect(rowLine).toBeHidden();
+		await chooseShape("Square");
+		await expect(img("single")).toHaveClass(/aspect-square/);
+		for (const id of ["photo-1", "photo-2"])
+			await expect(img(id)).not.toHaveClass(/aspect-/);
+		await editor.save();
+		expect(await aspects()).toEqual(["auto", "auto", "square"]);
+	});
+
 	/** Holds photo uploads at the network until `release` is called. */
 	const holdUploads = async (page: Page) => {
 		const gate = Promise.withResolvers<void>();

@@ -3,6 +3,7 @@ import {
 	createUsePuck,
 	type Field,
 	type Overrides,
+	useGetPuck,
 } from "@puckeditor/core";
 import type { PublicServiceDto } from "@sinwy/shared";
 import { LockIcon } from "lucide-react";
@@ -21,6 +22,7 @@ import {
 } from "#/shared/components/ui/select";
 import { cn } from "#/shared/lib/utils";
 import type { NamedPage } from "./links";
+import { photosRowOf } from "./photo-row";
 
 export const usePuck = createUsePuck();
 
@@ -140,6 +142,105 @@ function PhotoDescriptionHint() {
 	);
 }
 
+type SelectProps = {
+	id?: string | undefined;
+	label: string;
+	options: readonly Option[];
+	value: unknown;
+	onChange: (value: string) => void;
+	readOnly?: boolean | undefined;
+	describedBy?: string | undefined;
+};
+
+function SelectInput({
+	id,
+	label,
+	options,
+	value,
+	onChange,
+	readOnly,
+	describedBy,
+}: SelectProps) {
+	const items = options.map((option) => ({
+		label: option.label,
+		value: String(option.value),
+	}));
+	return (
+		<Select
+			id={id}
+			items={items}
+			value={value === undefined ? null : String(value)}
+			disabled={readOnly}
+			onValueChange={(next) => {
+				if (next !== null) onChange(next);
+			}}
+		>
+			<SelectTrigger
+				aria-label={label}
+				aria-describedby={describedBy}
+				className="w-full"
+			>
+				<SelectValue placeholder="Choose" />
+			</SelectTrigger>
+			<SelectContent>
+				<SelectGroup>
+					{items.map((item) => (
+						<SelectItem key={item.value} value={item.value}>
+							{item.label}
+						</SelectItem>
+					))}
+				</SelectGroup>
+			</SelectContent>
+		</Select>
+	);
+}
+
+const ROW_LINE = "Every photo in this row uses this shape.";
+
+/** A photo's Shape; in a Photos row it sets every photo in the row as one undo step. */
+function ShapeField({ onChange, ...props }: SelectProps) {
+	const getPuck = useGetPuck();
+	const linesId = useId();
+	const blockId = usePuck(
+		(s) => s.selectedItem?.props.id as string | undefined,
+	);
+	const inRow = usePuck((s) =>
+		blockId ? photosRowOf(s, blockId) !== null : false,
+	);
+	const lines = [inRow && ROW_LINE].filter((line) => line !== false);
+
+	const choose = (aspect: string) => {
+		const row = blockId && photosRowOf(getPuck(), blockId);
+		if (!row) return onChange(aspect);
+		if (row.photos.every((photo) => photo.props["aspect"] === aspect)) return;
+		row.replace(
+			row.photos.map((photo) => ({
+				...photo,
+				props: { ...photo.props, aspect },
+			})),
+		);
+	};
+
+	return (
+		<EditorField label={props.label} readOnly={props.readOnly}>
+			<SelectInput
+				{...props}
+				onChange={choose}
+				describedBy={lines.length > 0 ? linesId : undefined}
+			/>
+			{lines.length > 0 && (
+				<div id={linesId} className="grid gap-1">
+					{lines.map((line) => (
+						<p key={line} className="text-muted-foreground text-xs">
+							{line}
+						</p>
+					))}
+				</div>
+			)}
+		</EditorField>
+	);
+}
+
 /** Our inputs in place of Puck's for the field types the manifest uses; rich text keeps Puck's editor. */
 export const fieldOverrides: Partial<Overrides> = {
 	fieldLabel: ({ label, readOnly, className, children }) => (
@@ -169,34 +270,27 @@ export const fieldOverrides: Partial<Overrides> = {
 			);
 		},
 		select: ({ field, id, name, value, onChange, readOnly }) => {
-			const items = optionsOf(field).map((option) => ({
-				label: option.label,
-				value: String(option.value),
-			}));
-			return (
-				<EditorField label={field.label ?? name} readOnly={readOnly}>
-					<Select
+			const label = field.label ?? name;
+			const options = optionsOf(field);
+			return name === "aspect" ? (
+				<ShapeField
+					id={id}
+					label={label}
+					options={options}
+					value={value}
+					onChange={onChange}
+					readOnly={readOnly}
+				/>
+			) : (
+				<EditorField label={label} readOnly={readOnly}>
+					<SelectInput
 						id={id}
-						items={items}
-						value={value === undefined ? null : String(value)}
-						disabled={readOnly}
-						onValueChange={(next) => {
-							if (next !== null) onChange(next);
-						}}
-					>
-						<SelectTrigger aria-label={field.label ?? name} className="w-full">
-							<SelectValue placeholder="Choose" />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectGroup>
-								{items.map((item) => (
-									<SelectItem key={item.value} value={item.value}>
-										{item.label}
-									</SelectItem>
-								))}
-							</SelectGroup>
-						</SelectContent>
-					</Select>
+						label={label}
+						options={options}
+						value={value}
+						onChange={onChange}
+						readOnly={readOnly}
+					/>
 				</EditorField>
 			);
 		},

@@ -42,15 +42,22 @@ export const shapeFor = (width: number, height: number): ImageShape => {
 	return "square";
 };
 
-/** A Photos row keeps one shape: Wide while every photo in it is landscape, otherwise Square. Empty slots don't count. */
+/**
+ * A Photos row keeps one shape: Original while the uploaded slot and every other photo have it, since it never crops;
+ * otherwise Wide while every photo in it is landscape, else Square. Empty slots don't count towards landscape.
+ */
 export const rowShape = (
 	uploaded: ImageShape,
+	current: unknown,
 	others: readonly { src?: unknown; aspect?: unknown }[],
-): ImageShape =>
-	uploaded === "wide" &&
-	others.every((other) => !other.src || other.aspect === "wide")
+): ImageShape => {
+	if (current === "auto" && others.every((other) => other.aspect === "auto"))
+		return "auto";
+	return uploaded === "wide" &&
+		others.every((other) => !other.src || other.aspect === "wide")
 		? "wide"
 		: "square";
+};
 
 /** How many photos the Photos panel lets a block reach; stored pages and drags may hold more. */
 export const PANEL_PHOTO_LIMIT = 8;
