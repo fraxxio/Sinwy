@@ -1,4 +1,5 @@
 import { type BlockNode, IMAGE_UPLOAD_LIMITS } from "@sinwy/shared";
+import { SHAPE_RATIOS } from "#/shared/components/page-builder/blocks";
 import { imageSrc } from "#/shared/components/page-builder/urls";
 
 export const MAX_IMAGE_SIDE = 2400;
@@ -82,6 +83,33 @@ export const uploadNotice = (
 	const set = `Set to ${SHAPE_NAMES[aspect]} for your ${PHOTO_KINDS[photo]} photo.`;
 	return inRow ? `${set} The other photos in this row match.` : set;
 };
+
+export type Crop = { hides: "top and bottom" | "sides"; fraction: number };
+
+/** What a Shape cuts off a `width` × `height` photo, as the share of its height or width; null when it shows all of it. */
+export const cropOf = (
+	width: number,
+	height: number,
+	shape: unknown,
+): Crop | null => {
+	if (shape !== "wide" && shape !== "square") return null;
+	if (!(width > 0 && height > 0)) return null;
+	const photo = width / height;
+	const frame = SHAPE_RATIOS[shape];
+	if (photo === frame) return null;
+	return photo < frame
+		? { hides: "top and bottom", fraction: 1 - photo / frame }
+		: { hides: "sides", fraction: 1 - frame / photo };
+};
+
+/** The settings preview dims any crop from this share up, and the line under Shape names crops from the next. */
+export const CROP_FRAME_MIN = 0.01;
+const CROP_HINT_MIN = 0.1;
+
+export const cropHint = (shape: unknown, crop: Crop | null) =>
+	crop && crop.fraction >= CROP_HINT_MIN
+		? `${SHAPE_NAMES[shape as ImageShape]} hides the ${crop.hides} of this photo. Choose Original to show all of it.`
+		: null;
 
 /** How many photos the Photos panel lets a block reach; stored pages and drags may hold more. */
 export const PANEL_PHOTO_LIMIT = 8;

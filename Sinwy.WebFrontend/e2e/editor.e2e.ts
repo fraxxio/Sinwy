@@ -1832,6 +1832,97 @@ test.describe("photos", () => {
 		);
 	});
 
+	test.describe("crop", () => {
+		test.use({ seed: "photoCrops" });
+
+		test("the photo preview dims what the Shape crops and the line under Shape names it, after any upload notice and not while uploading", async ({
+			page,
+			pages,
+			editor,
+		}) => {
+			const pageId = await pages.create([
+				section("gallery", [
+					{
+						type: "Image",
+						props: { id: "wide-photo", src: "", alt: "", aspect: "wide" },
+					},
+					emptyPhoto("square-photo"),
+				]),
+			]);
+			await editor.open(pageId);
+			const shape = editor.settings.getByRole("combobox", { name: "Shape" });
+			const preview = editor.settings.locator(
+				'section[aria-label="Photo preview"]',
+			);
+			const frame = preview.locator("[data-crop]");
+			const upload = async (width: number, height: number) =>
+				editor.settings.getByLabel("Upload photo").setInputFiles({
+					name: "salon.jpg",
+					mimeType: "image/jpeg",
+					buffer: await jpeg(page, width, height),
+				});
+			const chooseShape = async (option: string) => {
+				await shape.click();
+				await page.getByRole("option", { name: option, exact: true }).click();
+			};
+			const topAndBottom = editor.settings.getByText(
+				"Wide hides the top and bottom of this photo. Choose Original to show all of it.",
+			);
+			const sides = editor.settings.getByText(
+				"Square hides the sides of this photo. Choose Original to show all of it.",
+			);
+			const wideNotice = editor.settings.getByText(
+				"Set to Wide for your landscape photo.",
+			);
+
+			await editor.select("wide-photo");
+			const release = await holdUploads(page);
+			await upload(1200, 900);
+			await expect(editor.settings.getByText("Uploading…")).toBeVisible();
+			await expect(preview.locator("img")).toBeVisible();
+			await expect(frame).toHaveCount(0);
+			await expect(topAndBottom).toBeHidden();
+			release();
+			await expect(editor.block("wide-photo").locator("img")).toHaveAttribute(
+				"src",
+				/\/api\/files\/pages\//,
+			);
+			await expect(shape).toContainText("Wide");
+			await expect(wideNotice).toBeHidden();
+			await expect(topAndBottom).toBeVisible();
+			await expect(frame).toHaveAttribute("data-crop", "top and bottom");
+			const shown = await preview.locator("img").boundingBox();
+			const kept = await frame.boundingBox();
+			if (!shown || !kept) throw new Error("no preview or frame box");
+			const nearPixel = (actual: number, expected: number) =>
+				expect(Math.abs(actual - expected)).toBeLessThan(1.5);
+			nearPixel(kept.width, shown.width);
+			nearPixel(kept.height, shown.height * 0.75);
+			nearPixel(kept.y, shown.y + shown.height / 8);
+
+			await chooseShape("Original");
+			await expect(topAndBottom).toBeHidden();
+			await expect(frame).toHaveCount(0);
+
+			await upload(1600, 900);
+			await expect(shape).toContainText("Wide");
+			await expect(wideNotice).toBeVisible();
+			await expect(frame).toHaveCount(0);
+			await expect(topAndBottom).toBeHidden();
+
+			await editor.select("square-photo");
+			await upload(1200, 900);
+			await expect(shape).toContainText("Wide");
+			await expect(wideNotice).toBeVisible();
+			await expect(frame).toHaveAttribute("data-crop", "top and bottom");
+			await expect(topAndBottom).toBeHidden();
+			await chooseShape("Square");
+			await expect(wideNotice).toBeHidden();
+			await expect(sides).toBeVisible();
+			await expect(frame).toHaveAttribute("data-crop", "sides");
+		});
+	});
+
 	test.describe("empty slots", () => {
 		test.use({ seed: "photoSlots" });
 

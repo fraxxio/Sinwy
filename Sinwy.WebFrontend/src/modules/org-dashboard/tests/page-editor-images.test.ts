@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
+	cropHint,
+	cropOf,
 	type ImageEncoding,
 	MAX_IMAGE_SIDE,
 	newPhotoShape,
@@ -163,6 +165,56 @@ describe("uploadNotice", () => {
 		expect(uploadNotice("wide", "square", true)).toBe(
 			"Set to Square so the photos in this row line up.",
 		);
+	});
+});
+
+describe("cropOf", () => {
+	it("hides nothing of a 16:9 photo in Wide", () => {
+		expect(cropOf(1600, 900, "wide")).toBeNull();
+		expect(cropOf(1920, 1080, "wide")).toBeNull();
+	});
+
+	it("hides a quarter of a 4:3 photo's height in Wide, split top and bottom", () => {
+		expect(cropOf(1200, 900, "wide")).toEqual({
+			hides: "top and bottom",
+			fraction: expect.closeTo(0.25, 10),
+		});
+	});
+
+	it("hides the top and bottom of a portrait photo in Square", () => {
+		expect(cropOf(900, 1200, "square")).toEqual({
+			hides: "top and bottom",
+			fraction: expect.closeTo(0.25, 10),
+		});
+	});
+
+	it("hides the sides of a panorama in Square", () => {
+		expect(cropOf(3000, 800, "square")).toEqual({
+			hides: "sides",
+			fraction: expect.closeTo(1 - 800 / 3000, 10),
+		});
+	});
+
+	it("hides nothing in Original, or without a Shape or a size", () => {
+		expect(cropOf(1200, 900, "auto")).toBeNull();
+		expect(cropOf(1200, 900, undefined)).toBeNull();
+		expect(cropOf(0, 0, "wide")).toBeNull();
+	});
+});
+
+describe("cropHint", () => {
+	it("names what the Shape hides and suggests Original from a tenth of the photo", () => {
+		expect(cropHint("wide", cropOf(1200, 900, "wide"))).toBe(
+			"Wide hides the top and bottom of this photo. Choose Original to show all of it.",
+		);
+		expect(cropHint("square", cropOf(3000, 800, "square"))).toBe(
+			"Square hides the sides of this photo. Choose Original to show all of it.",
+		);
+	});
+
+	it("says nothing when less than a tenth is hidden", () => {
+		expect(cropHint("wide", { hides: "sides", fraction: 0.09 })).toBeNull();
+		expect(cropHint("wide", null)).toBeNull();
 	});
 });
 

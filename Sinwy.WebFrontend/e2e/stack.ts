@@ -26,6 +26,8 @@ export type Stack = {
 	photos: SeededOrg;
 	/** Empty photo slots on the canvas and in the Photos panel. */
 	photoSlots: SeededOrg;
+	/** What a photo's Shape crops, in the settings preview and under Shape. */
+	photoCrops: SeededOrg;
 	/** Button links; holds services and a second live page. */
 	links: SeededOrg;
 	deleting: SeededOrg;

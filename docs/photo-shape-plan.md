@@ -10,7 +10,7 @@ Run a phase with the `implementation-phase` skill. Finished phases and their log
 | --- | --- | --- | --- | --- |
 | 1 | A hand-picked Shape sets the whole Photos row | – | done | `feat(web): set a hand-picked Shape on every photo in a Photos row` |
 | 2 | Say when an upload changes the Shape | 1 | done | `feat(web): say under Shape when an upload changes a photo's Shape` |
-| 3 | Show what the Shape crops | 1 | todo | |
+| 3 | Show what the Shape crops | 1 | done | `feat(web): dim what a photo's Shape crops in the settings preview and name it under Shape` |
 | 4 | Usability rerun and cleanup (research) | 2, 3 | todo | |
 
 ## Decisions
@@ -34,45 +34,11 @@ Settled with the product owner. Ask before changing any of them.
 
 Verified facts and gotchas the remaining phases rely on. Don't check them again. Each phase prunes this list when it finishes.
 
-- **Manifest.** Image's `aspect` select is labelled "Shape" (`Sinwy.Shared/types/page/blocks/blocks.ts` ~L116): `auto` "Original", `square` "Square", `wide` "Wide", default `wide`. Photos' slot `items` (~L211) allows only Image and defaults to two `square` Images. Hero's `image` (~L154) is also `field.image` but has no Shape.
-- **Render.** `ASPECTS` in `Sinwy.WebFrontend/src/shared/components/page-builder/blocks.tsx` (~L135): `auto` none, `square` `aspect-square`, `wide` `aspect-video` (16:9). The Image render (~L263) uses `object-cover` with the default centred position, so the crop is centred and the same in the editor canvas and on the storefront.
-- **Shape rules** (`page-editor/images.ts`): `shapeFor` gives Wide from ratio 1.3, Original under 0.8, else Square, so a 4:3 photo goes Wide and loses a quarter of its height (likely the "cut off the bottom" in the issue). `rowShape(uploaded, current, others)`: `auto` when `current` and every other photo's aspect are `auto` (empty slots included), else Wide/Square ignoring empty slots. `newPhotoShape` (used by Add in `use-block-actions.ts` ~L195) already keeps a shared `auto`.
-- **Writing a photo.** `photosRowOf(puck, blockId)` (`page-editor/photo-row.ts`) returns `{ photos, replace(photos) }` for a block in a Photos row, else null; `replace` is one `dispatch({ type: "replace" })` of the Photos block: one undo step. `useWriteImage` (`image-field.tsx` ~L32) and `ShapeField` both use it. A replace of the row updates the selected photo's Shape select (the upload e2e asserts it). Callers: `ImageField.pick` (same file) and `PhotoSlots.upload` (`PhotoSlots.tsx`), both through `uploads.pick(key, file, write)` in `uploads.ts`, where `write(src, shape)` returns false when the block is gone.
-- **Field overrides.** `fieldOverrides.fieldTypes.select` (`page-editor/editor-fields.tsx`) renders `ShapeField` for `name === "aspect"`, else `SelectInput` (shared). Puck syncs its field store in the `onChange` it passes, so a row dispatch that skips `onChange` relies on the replace updating the select, as above.
-- **Shape lines.** `ShapeField` builds `lines = [uploaded, inRow && ROW_LINE]` and renders them in one `div` under the select that the trigger's `aria-describedby` points to. `uploaded` is the upload notice. Phase 3's crop hint takes the notice's slot when there's no notice (`uploaded || hint`, Default 5).
-- **Upload notices.** `shape-notices.ts` holds a per-session store (`ShapeNoticesContext`, created with `useState` in `PageEditor`) of `{ src, aspect, line }` by block id. `useWriteImage` clears the row's (or block's) records on every write and sets one when a Shape changed; `ShapeField.choose` clears them. Wording is `uploadNotice` in `images.ts`. `editor-fields.tsx` can't import from `image-field.tsx` (cycle), so shared editor state goes in its own small file.
-- **Undo history.** Puck records history 250 ms after a change (debounced), so two edits closer than that are one undo step. An e2e that needs them apart waits 300 ms (upload test).
-- **Settings preview.** `ImageField` (`image-field.tsx` ~L148) shows the photo as `<img class="max-h-48 w-full object-contain">` inside `section[aria-label="Photo preview"]`; the shown image is the upload's blob preview while busy, else `value`. Web addresses work too, so natural size comes from the loaded `<img>`.
-- **Tests.** Unit: `src/modules/org-dashboard/tests/page-editor-images.test.ts` (`shapeFor`, `rowShape`, `newPhotoShape`). e2e: "a Shape picked on one photo sets the whole Photos row…" (after the upload test) seeds filled photos with `src: "/logo512.png"`, picks an option with `shape.click()` then `page.getByRole("option", { name, exact: true })`, and reads shape on the canvas with `toHaveClass(/aspect-video/)`. `bun run verify` doesn't run the editor e2e: run `bun run test:editor` (Playwright) with `bun run start:server` (:3001) and `bun run start:web` (:3000) up. The `photos` describe in `e2e/editor.e2e.ts` has `emptyPhoto(id)` and `jpeg(page, w, h)`; the upload test (~L1513, "a photo from the device fills an Image with a fitting shape in one undo step…") reads Shape with `editor.settings.getByRole("combobox", { name: "Shape" })` and covers the one-undo-step upload. The `empty slots` describe (~L1850) covers Add with the row's shape. Fixtures: `editor.canvas`, `editor.settings`, `editor.selected`, `editor.button(name)`, `editor.save()`, `pages.create`, `pages.saved`.
-- **Running app** (from the #87 plan). NixOS: `export LD_LIBRARY_PATH=$NIX_LD_LIBRARY_PATH` before `start:server`, `test:editor` and `dev:*`, or `sharp` fails to load. The first `test:editor` after a cold backend start can time out in global setup's seed; rerun. Postgres may be down: `bun run db:up`. Seed with `bun run dev:seed-scenario pro-org` and log in with `bun run dev:login-as`. Image blocks can't be top-level; seed them inside a Section or Photos. Saved content is in `page_content`, uploads in `page_image`. To add a Photo outside a row, select the Section before Add (with Photos selected, Add appends to the row); the drawer has two "Add Photo" buttons and scripts must click `.last()`. A scratch Playwright script must launch with `executablePath` from `.playwright/cli.config.json`, and a scratch API script must send `origin: http://localhost:3000` with the session cookie.
+- **Shape.** Image's `aspect` select "Shape": `auto` Original, `square` Square, `wide` Wide (16:9, `SHAPE_RATIOS` next to `ASPECTS` in `blocks.tsx`); the render is `object-cover`, centred, the same on canvas and storefront. `shapeFor` (`page-editor/images.ts`) gives Wide from ratio 1.3, Original under 0.8, else Square, so a 4:3 photo goes Wide and loses a quarter of its height. In a Photos row every photo shares one Shape (upload: `rowShape`; hand-pick: `ShapeField.choose`), as one undo step.
+- **Under Shape.** `ShapeField` (`editor-fields.tsx`) shows `[upload notice || crop hint, row line]`. The notice (`shape-notices.ts`) shows while the photo's `src` and `aspect` are what the upload left. The hint and the preview's dimmed frame (`PhotoPreview` in `image-field.tsx`, `data-crop`) come from `cropOf` with the natural size in `photo-sizes.ts`, written by the preview's load. During an upload the frame hides but the hint still describes the photo on the page (log, Phase 3).
+- **Tests.** Unit: `src/modules/org-dashboard/tests/page-editor-images.test.ts`. e2e: the `photos` describe in `e2e/editor.e2e.ts` (upload, row Shape, `crop`, `empty slots`); each nested describe has its own seeded org (`e2e/global-setup.ts`, `e2e/stack.ts`) because a Pro org holds 5 pages. `bun run verify` doesn't run them: `bun run test:editor` (47 tests, ~3 min) with `bun run start:server` (:3001) and `bun run start:web` (:3000) up. Puck merges edits less than 250 ms apart into one undo step.
+- **Running app** (from the #87 plan). NixOS: `export LD_LIBRARY_PATH=$NIX_LD_LIBRARY_PATH` before `start:server`, `test:editor` and `dev:*`, or `sharp` fails to load. The first `test:editor` after a cold backend start can time out in global setup's seed; rerun. Postgres may be down: `bun run db:up`. Seed with `bun run dev:seed-scenario pro-org` and log in with `bun run dev:login-as`. Image blocks can't be top-level; seed them inside a Section or Photos. Saved content is in `page_content`, uploads in `page_image`. To add a Photo outside a row, select the Section before Add (with Photos selected, Add appends to the row); the drawer has two "Add Photo" buttons and scripts must click `.last()`. A scratch Playwright script must launch with `executablePath` from `.playwright/cli.config.json`, and a scratch API script must send `origin: http://localhost:3000` with the session cookie. Phase 3 left `start:server` and `start:web` running (logs `/tmp/sinwy-server.log`, `/tmp/sinwy-web.log`) if the session is still up; Phase 4's last step stops them.
 - **Task 3 method** (from #80 and #87). Cold agent with the `e2e-test` skill, owner wording, no UI hints: "Put two photos of the salon side by side. The photos are in <folder>." Seed a published "Home" page with no photos through the API; draw the photos in Chromium. Score ease 1 to 5 and record dead ends. #87's two runs both scored 4; both reported Shape switching to Wide on its own.
-
----
-
-## Phase 3: Show what the Shape crops
-
-**Goal:** The settings panel's photo preview dims the part of the photo its Shape hides, and a line under Shape names it and suggests Original when 10% or more is hidden.
-
-**Files:**
-- `.../page-editor/images.ts`: a pure crop function (photo width and height plus shape gives the hidden side and fraction), next to `uploadNotice`; reuse its `SHAPE_NAMES` for the hint's wording.
-- `Sinwy.WebFrontend/src/shared/components/page-builder/blocks.tsx`: `ASPECTS`; export the shape ratios (square 1, wide 16/9) next to it so the crop function and the render can't drift.
-- `.../page-editor/image-field.tsx`: the preview in `ImageField` (~L180–205); read the photo's natural size on the `<img>` load and the selected block's `aspect` with `usePuck`.
-- `.../page-editor/editor-fields.tsx`: `ShapeField` (~L210) puts the hint in the notice's slot, `[uploaded || hint, inRow && ROW_LINE]`. `ShapeField` and `ImageField` are separate fields, so the natural size the frame uses has to reach `ShapeField`: a small store keyed by `src` in its own file (like `shape-notices.ts`, provided in `PageEditor`), written by the preview's load.
-- Tests: `page-editor-images.test.ts`, `e2e/editor.e2e.ts` (the `photos` describe's `jpeg(page, w, h)`).
-
-**Steps:**
-- Draw the frame only for blocks with an `aspect` field (not Hero), not while busy (Default 4), and only for crops of 1% or more. The dimmed parts are decorative (`aria-hidden`); the hint line carries the meaning.
-- Size the frame from the photo as drawn (`object-contain`), centred like the render's `object-cover`.
-- The crop hint follows Default 3 and Default 5's order; it reads the same natural size the frame uses, so both appear together. Both update at once when the Shape changes.
-
-**Tests that matter:**
-- Unit: 16:9 in Wide hides nothing; 4:3 in Wide hides 25% top and bottom; portrait in Square hides top and bottom; a panorama in Square hides the sides; Original hides nothing.
-- e2e: a 1200×900 upload into a Photo shows "Wide hides the top and bottom of this photo…"; choosing Original removes it. A 1600×900 upload shows no hint.
-
-**Done when:**
-- For any photo and Shape, the panel shows what the live page hides, and suggests Original when a lot is hidden.
-
-**Verify:** Seed `pro-org`, page with a Section holding a Photos block with two empty photos. Upload a 1200×900 photo into photo 1: Shape Wide, the preview shows a band dimmed top and bottom, and the hint names the top and bottom. Compare with the canvas and, after publishing, the storefront: the same part is cut off. Choose Original: frame and hint go, both photos show whole. Upload a 3000×800 panorama into a single Photo, set Square: the sides are dimmed and the hint says "the sides". With the notice, crop hint and row line all due, check the panel shows only what Default 5 allows. Nothing simulated.
 
 ---
 
@@ -80,7 +46,7 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 
 **Goal:** Two cold task 3 runs with photos of different shapes report no surprise about Shape or cropping, or the remaining surprises are filed.
 
-**Files:** None to change unless a run finds a small fix within the decisions above. This plan and its log, `docs/user-flow-map.md` (check whether it now covers the editor).
+**Files:** None to change unless a run finds a small fix within the decisions above; the Shape code is `page-editor/images.ts` (`cropOf`, `cropHint`, `uploadNotice`), `editor-fields.tsx` (`ShapeField`) and `image-field.tsx` (`PhotoPreview`, `useWriteImage`). This plan and its log, `docs/user-flow-map.md` (check whether it now covers the editor).
 
 **Steps:**
 - Run the task 3 method from the standing notes twice, each with a fresh cold agent. Draw a 4:3 landscape, a 3:4 portrait and a 16:9 photo, so the row must pick a shape and something gets cropped.

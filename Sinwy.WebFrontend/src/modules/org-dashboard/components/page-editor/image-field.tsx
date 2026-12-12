@@ -16,8 +16,15 @@ import { Button } from "#/shared/components/ui/button";
 import { Input } from "#/shared/components/ui/input";
 import { cn } from "#/shared/lib/utils";
 import { EditorField, usePuck } from "./editor-fields";
-import { type ImageShape, rowShape, uploadNotice } from "./images";
+import {
+	CROP_FRAME_MIN,
+	cropOf,
+	type ImageShape,
+	rowShape,
+	uploadNotice,
+} from "./images";
 import { photosRowOf } from "./photo-row";
+import { PhotoSizesContext, usePhotoSize } from "./photo-sizes";
 import { ShapeNoticesContext } from "./shape-notices";
 import { isBusy, type Uploads } from "./uploads";
 
@@ -96,6 +103,62 @@ export function useWriteImage() {
 	};
 }
 
+/**
+ * The whole photo, sized to its own proportions once loaded, with the part its Shape crops on the page dimmed. Not
+ * while uploading: the preview is then the new photo but the Shape still the old one's.
+ */
+function PhotoPreview({
+	src,
+	aspect,
+	busy,
+}: {
+	src: string;
+	aspect: unknown;
+	busy: boolean;
+}) {
+	const sizes = use(PhotoSizesContext);
+	const size = usePhotoSize(src);
+	const crop = size && !busy ? cropOf(size.width, size.height, aspect) : null;
+	const edge = crop && crop.fraction >= CROP_FRAME_MIN ? crop.fraction / 2 : 0;
+	return (
+		<div
+			className="relative w-full overflow-hidden"
+			style={
+				size && {
+					aspectRatio: `${size.width} / ${size.height}`,
+					width: `min(100%, ${(12 * size.width) / size.height}rem)`,
+				}
+			}
+		>
+			<img
+				src={src}
+				alt=""
+				className={cn(
+					"max-h-48 w-full object-contain",
+					size && "h-full",
+					busy && "opacity-60",
+				)}
+				onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => {
+					if (naturalWidth > 0 && naturalHeight > 0)
+						sizes?.set(src, { width: naturalWidth, height: naturalHeight });
+				}}
+			/>
+			{crop && edge > 0 && (
+				<div
+					aria-hidden
+					data-crop={crop.hides}
+					className="absolute border border-white/80 shadow-[0_0_0_100vmax_rgb(0_0_0/0.55)]"
+					style={
+						crop.hides === "sides"
+							? { inset: `0 ${edge * 100}%` }
+							: { inset: `${edge * 100}% 0` }
+					}
+				/>
+			)}
+		</div>
+	);
+}
+
 function ImageField({
 	label,
 	name,
@@ -113,6 +176,7 @@ function ImageField({
 	const blockId = usePuck(
 		(s) => s.selectedItem?.props.id as string | undefined,
 	);
+	const aspect = usePuck((s) => s.selectedItem?.props["aspect"]);
 	const key = blockId ? `${blockId}:${name}` : null;
 	const write = useWriteImage();
 	const inputId = useId();
@@ -169,14 +233,7 @@ function ImageField({
 				onDrop={onDrop}
 			>
 				{image ? (
-					<img
-						src={image}
-						alt=""
-						className={cn(
-							"max-h-48 w-full object-contain",
-							busy && "opacity-60",
-						)}
-					/>
+					<PhotoPreview src={image} aspect={aspect} busy={busy} />
 				) : (
 					!busy && (
 						<div className="grid justify-items-center gap-1 p-4 text-center text-muted-foreground text-xs">

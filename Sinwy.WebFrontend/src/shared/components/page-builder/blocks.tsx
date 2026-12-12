@@ -138,6 +138,9 @@ const ASPECTS = {
 	wide: "aspect-video",
 };
 
+/** The width-to-height ratio `ASPECTS` crops a photo to, centred; Original doesn't crop. */
+export const SHAPE_RATIOS = { square: 1, wide: 16 / 9 } as const;
+
 /** Text alignment inherits, so it lines up the same inside the editor's wrapper around each slot child; `start` follows the parent. */
 const ALIGN = { start: "", center: "text-center" };
 

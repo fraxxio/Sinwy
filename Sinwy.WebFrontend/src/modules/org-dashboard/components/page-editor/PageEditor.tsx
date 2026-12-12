@@ -21,6 +21,7 @@ import {
 import { EditorUploadsContext } from "./image-field";
 import type { NamedPage } from "./links";
 import type { Publishing } from "./PublishControls";
+import { createPhotoSizes, PhotoSizesContext } from "./photo-sizes";
 import type { ConflictActions } from "./SaveControls";
 import type { PageData } from "./save";
 import { createShapeNotices, ShapeNoticesContext } from "./shape-notices";
@@ -70,34 +71,37 @@ export function PageEditor({
 	publishing: Publishing;
 }) {
 	const [shapeNotices] = useState(createShapeNotices);
+	const [photoSizes] = useState(createPhotoSizes);
 	return (
 		<EditorServicesContext value={metadata.services}>
 			<EditorPagesContext value={otherPages}>
 				<EditorUploadsContext value={uploads}>
 					<ShapeNoticesContext value={shapeNotices}>
-						<BlockAccessProvider>
-							<Puck
-								config={editorConfig}
-								data={data as Data}
-								metadata={metadata}
-								ui={INITIAL_UI}
-								viewports={VIEWPORTS}
-								overrides={OVERRIDES}
-								dnd={DND}
-								height="100%"
-								onAction={reportDelete}
-							>
-								<EditorLayout
-									title={title}
-									path={path}
-									back={back}
-									autosave={autosave}
-									uploads={uploads}
-									conflict={conflict}
-									publishing={publishing}
-								/>
-							</Puck>
-						</BlockAccessProvider>
+						<PhotoSizesContext value={photoSizes}>
+							<BlockAccessProvider>
+								<Puck
+									config={editorConfig}
+									data={data as Data}
+									metadata={metadata}
+									ui={INITIAL_UI}
+									viewports={VIEWPORTS}
+									overrides={OVERRIDES}
+									dnd={DND}
+									height="100%"
+									onAction={reportDelete}
+								>
+									<EditorLayout
+										title={title}
+										path={path}
+										back={back}
+										autosave={autosave}
+										uploads={uploads}
+										conflict={conflict}
+										publishing={publishing}
+									/>
+								</Puck>
+							</BlockAccessProvider>
+						</PhotoSizesContext>
 					</ShapeNoticesContext>
 				</EditorUploadsContext>
 			</EditorPagesContext>

@@ -27,8 +27,10 @@ import {
 	SelectValue,
 } from "#/shared/components/ui/select";
 import { cn } from "#/shared/lib/utils";
+import { cropHint, cropOf } from "./images";
 import type { NamedPage } from "./links";
 import { photosRowOf } from "./photo-row";
+import { usePhotoSize } from "./photo-sizes";
 import { ShapeNoticesContext } from "./shape-notices";
 
 export const usePuck = createUsePuck();
@@ -223,7 +225,10 @@ function ShapeField({ onChange, ...props }: SelectProps) {
 	);
 	const uploaded =
 		notice?.src === src && notice?.aspect === props.value && notice?.line;
-	const lines = [uploaded, inRow && ROW_LINE].filter(
+	const size = usePhotoSize(src);
+	const hint =
+		size && cropHint(props.value, cropOf(size.width, size.height, props.value));
+	const lines = [uploaded || hint, inRow && ROW_LINE].filter(
 		(line) => typeof line === "string",
 	);
 
