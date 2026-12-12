@@ -7,7 +7,13 @@ import {
 } from "@puckeditor/core";
 import type { PublicServiceDto } from "@sinwy/shared";
 import { LockIcon } from "lucide-react";
-import { createContext, type ReactNode, use, useId } from "react";
+import {
+	createContext,
+	type ReactNode,
+	use,
+	useId,
+	useSyncExternalStore,
+} from "react";
 import type { CustomFieldUi } from "#/shared/components/page-builder/puck-config";
 import { Checkbox } from "#/shared/components/ui/checkbox";
 import { Input } from "#/shared/components/ui/input";
@@ -23,6 +29,7 @@ import {
 import { cn } from "#/shared/lib/utils";
 import type { NamedPage } from "./links";
 import { photosRowOf } from "./photo-row";
+import { ShapeNoticesContext } from "./shape-notices";
 
 export const usePuck = createUsePuck();
 
@@ -197,6 +204,8 @@ function SelectInput({
 
 const ROW_LINE = "Every photo in this row uses this shape.";
 
+const noNotices = () => () => {};
+
 /** A photo's Shape; in a Photos row it sets every photo in the row as one undo step. */
 function ShapeField({ onChange, ...props }: SelectProps) {
 	const getPuck = useGetPuck();
@@ -207,10 +216,23 @@ function ShapeField({ onChange, ...props }: SelectProps) {
 	const inRow = usePuck((s) =>
 		blockId ? photosRowOf(s, blockId) !== null : false,
 	);
-	const lines = [inRow && ROW_LINE].filter((line) => line !== false);
+	const src = usePuck((s) => s.selectedItem?.props["src"]);
+	const notices = use(ShapeNoticesContext);
+	const notice = useSyncExternalStore(notices?.subscribe ?? noNotices, () =>
+		notices && blockId ? notices.get(blockId) : undefined,
+	);
+	const uploaded =
+		notice?.src === src && notice?.aspect === props.value && notice?.line;
+	const lines = [uploaded, inRow && ROW_LINE].filter(
+		(line) => typeof line === "string",
+	);
 
 	const choose = (aspect: string) => {
 		const row = blockId && photosRowOf(getPuck(), blockId);
+		if (blockId)
+			notices?.clear(
+				row ? row.photos.map((photo) => photo.props.id) : [blockId],
+			);
 		if (!row) return onChange(aspect);
 		if (row.photos.every((photo) => photo.props["aspect"] === aspect)) return;
 		row.replace(

@@ -1510,7 +1510,7 @@ test.describe("photos", () => {
 		return Buffer.from(base64, "base64");
 	};
 
-	test("a photo from the device fills an Image with a fitting shape in one undo step, the Photos row keeps one shape, and a text file is refused", async ({
+	test("a photo from the device fills an Image with a fitting shape in one undo step, the Photos row keeps one shape and says so under Shape, and a text file is refused", async ({
 		page,
 		pages,
 		editor,
@@ -1534,6 +1534,15 @@ test.describe("photos", () => {
 		const photo = editor.block("photo-1").locator("img");
 		const shape = editor.settings.getByRole("combobox", { name: "Shape" });
 		const fileInput = editor.settings.getByLabel("Upload photo");
+		const wideNotice = editor.settings.getByText(
+			"Set to Wide for your landscape photo. The other photos in this row match.",
+		);
+		const lineUpNotice = editor.settings.getByText(
+			"Set to Square so the photos in this row line up.",
+		);
+		const rowLine = editor.settings.getByText(
+			"Every photo in this row uses this shape.",
+		);
 
 		await editor.block("photo-1").click();
 		await expect(editor.selected).toHaveText("Photo");
@@ -1547,6 +1556,7 @@ test.describe("photos", () => {
 		});
 		await expect(photo).toHaveAttribute("src", stored);
 		await expect(shape).toContainText("Wide");
+		await expect(wideNotice).toBeVisible();
 		await expect(
 			editor.settings.getByText("Describe the photo for people"),
 		).toBeVisible();
@@ -1554,9 +1564,11 @@ test.describe("photos", () => {
 		await editor.button("Undo").click();
 		await expect(photo).toHaveCount(0);
 		await expect(shape).toContainText("Square");
+		await expect(wideNotice).toBeHidden();
 		await editor.button("Redo").click();
 		await expect(photo).toHaveAttribute("src", stored);
 		await expect(shape).toContainText("Wide");
+		await expect(wideNotice).toBeVisible();
 
 		await fileInput.setInputFiles({
 			name: "notes.txt",
@@ -1570,6 +1582,8 @@ test.describe("photos", () => {
 
 		await editor.block("photo-2").click();
 		await expect(shape).toContainText("Wide");
+		await expect(rowLine).toBeVisible();
+		await expect(wideNotice).toBeHidden();
 		await fileInput.setInputFiles({
 			name: "chair.jpg",
 			mimeType: "image/jpeg",
@@ -1580,6 +1594,18 @@ test.describe("photos", () => {
 			stored,
 		);
 		await expect(shape).toContainText("Square");
+		await expect(lineUpNotice).toBeVisible();
+		await expect(rowLine).toBeVisible();
+
+		// Puck records history 250 ms after a change; a pick sooner joins the upload's undo step
+		await page.waitForTimeout(300);
+		await shape.click();
+		await page.getByRole("option", { name: "Original", exact: true }).click();
+		await expect(shape).toContainText("Original");
+		await expect(lineUpNotice).toBeHidden();
+		await editor.button("Undo").click();
+		await expect(shape).toContainText("Square");
+		await expect(lineUpNotice).toBeHidden();
 
 		await editor.save();
 		const [photos] = await pages.saved(pageId);

@@ -16,8 +16,9 @@ import { Button } from "#/shared/components/ui/button";
 import { Input } from "#/shared/components/ui/input";
 import { cn } from "#/shared/lib/utils";
 import { EditorField, usePuck } from "./editor-fields";
-import { type ImageShape, rowShape } from "./images";
+import { type ImageShape, rowShape, uploadNotice } from "./images";
 import { photosRowOf } from "./photo-row";
+import { ShapeNoticesContext } from "./shape-notices";
 import { isBusy, type Uploads } from "./uploads";
 
 export const EditorUploadsContext = createContext<Uploads | null>(null);
@@ -28,15 +29,25 @@ const noUploads = () => () => {};
 
 /**
  * Writes the uploaded photo, and the shape that fits it where the block has one, as a single history entry. In a
- * Photos row every photo takes the same shape, so the row stays even.
+ * Photos row every photo takes the same shape, so the row stays even. When that changes a shape, the photo's Shape
+ * says so.
  */
 export function useWriteImage() {
 	const getPuck = useGetPuck();
+	const notices = use(ShapeNoticesContext);
 	return (blockId: string, name: string, src: string, shape: ImageShape) => {
 		const puck = getPuck();
 		const at = puck.getSelectorForId(blockId);
 		const item = at && puck.getItemBySelector(at);
 		if (!at || !item) return false;
+		const note = (aspect: ImageShape, changed: boolean, inRow: boolean) => {
+			if (changed)
+				notices?.set(blockId, {
+					src,
+					aspect,
+					line: uploadNotice(shape, aspect, inRow),
+				});
+		};
 		const row = photosRowOf(puck, blockId);
 		if (row) {
 			const aspect = rowShape(
@@ -45,6 +56,12 @@ export function useWriteImage() {
 				row.photos
 					.filter((p) => p.props.id !== blockId)
 					.map(({ props }) => ({ src: props["src"], aspect: props["aspect"] })),
+			);
+			notices?.clear(row.photos.map((p) => p.props.id));
+			note(
+				aspect,
+				row.photos.some((p) => p.props["aspect"] !== aspect),
+				true,
 			);
 			row.replace(
 				row.photos.map((p) => ({
@@ -58,13 +75,15 @@ export function useWriteImage() {
 			);
 			return true;
 		}
-		const fields = (BLOCKS as Blocks)[item.type]?.fields ?? {};
+		const hasShape = "aspect" in ((BLOCKS as Blocks)[item.type]?.fields ?? {});
+		notices?.clear([blockId]);
+		note(shape, hasShape && item.props["aspect"] !== shape, false);
 		const data: ComponentData = {
 			...item,
 			props: {
 				...item.props,
 				[name]: src,
-				...("aspect" in fields && { aspect: shape }),
+				...(hasShape && { aspect: shape }),
 			},
 		};
 		puck.dispatch({

@@ -7,6 +7,7 @@ import {
 	planImageResize,
 	rowShape,
 	shapeFor,
+	uploadNotice,
 } from "../components/page-editor/images";
 
 const JPEG_STEPS: readonly ImageEncoding[] = [
@@ -133,6 +134,35 @@ describe("newPhotoShape", () => {
 		expect(newPhotoShape([])).toBe("square");
 		expect(newPhotoShape([{ aspect: "tall" }, {}])).toBe("square");
 		expect(newPhotoShape([{}, {}])).toBe("square");
+	});
+});
+
+describe("uploadNotice", () => {
+	it("names the photo's shape for a Photo outside a row", () => {
+		expect(uploadNotice("wide", "wide", false)).toBe(
+			"Set to Wide for your landscape photo.",
+		);
+		expect(uploadNotice("auto", "auto", false)).toBe(
+			"Set to Original for your portrait photo.",
+		);
+		expect(uploadNotice("square", "square", false)).toBe(
+			"Set to Square for your square photo.",
+		);
+	});
+
+	it("says the other photos match when the row takes the photo's shape", () => {
+		expect(uploadNotice("wide", "wide", true)).toBe(
+			"Set to Wide for your landscape photo. The other photos in this row match.",
+		);
+	});
+
+	it("says the row lines up when it couldn't take the photo's shape", () => {
+		expect(uploadNotice("auto", "square", true)).toBe(
+			"Set to Square so the photos in this row line up.",
+		);
+		expect(uploadNotice("wide", "square", true)).toBe(
+			"Set to Square so the photos in this row line up.",
+		);
 	});
 });
 

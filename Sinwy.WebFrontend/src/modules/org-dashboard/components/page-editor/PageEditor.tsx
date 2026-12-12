@@ -4,7 +4,7 @@ import {
 	Puck,
 	type UiState,
 } from "@puckeditor/core";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import type { PageMetadata } from "#/shared/components/page-builder/blocks";
 import type { Autosave } from "./autosave";
 import { chromeOverrides } from "./BlockChrome";
@@ -23,6 +23,7 @@ import type { NamedPage } from "./links";
 import type { Publishing } from "./PublishControls";
 import type { ConflictActions } from "./SaveControls";
 import type { PageData } from "./save";
+import { createShapeNotices, ShapeNoticesContext } from "./shape-notices";
 import type { Uploads } from "./uploads";
 
 /** Puck's canvas picks the starting viewport and ours isn't Puck's, so the editor opens on desktop here. */
@@ -68,33 +69,36 @@ export function PageEditor({
 	conflict: ConflictActions;
 	publishing: Publishing;
 }) {
+	const [shapeNotices] = useState(createShapeNotices);
 	return (
 		<EditorServicesContext value={metadata.services}>
 			<EditorPagesContext value={otherPages}>
 				<EditorUploadsContext value={uploads}>
-					<BlockAccessProvider>
-						<Puck
-							config={editorConfig}
-							data={data as Data}
-							metadata={metadata}
-							ui={INITIAL_UI}
-							viewports={VIEWPORTS}
-							overrides={OVERRIDES}
-							dnd={DND}
-							height="100%"
-							onAction={reportDelete}
-						>
-							<EditorLayout
-								title={title}
-								path={path}
-								back={back}
-								autosave={autosave}
-								uploads={uploads}
-								conflict={conflict}
-								publishing={publishing}
-							/>
-						</Puck>
-					</BlockAccessProvider>
+					<ShapeNoticesContext value={shapeNotices}>
+						<BlockAccessProvider>
+							<Puck
+								config={editorConfig}
+								data={data as Data}
+								metadata={metadata}
+								ui={INITIAL_UI}
+								viewports={VIEWPORTS}
+								overrides={OVERRIDES}
+								dnd={DND}
+								height="100%"
+								onAction={reportDelete}
+							>
+								<EditorLayout
+									title={title}
+									path={path}
+									back={back}
+									autosave={autosave}
+									uploads={uploads}
+									conflict={conflict}
+									publishing={publishing}
+								/>
+							</Puck>
+						</BlockAccessProvider>
+					</ShapeNoticesContext>
 				</EditorUploadsContext>
 			</EditorPagesContext>
 		</EditorServicesContext>

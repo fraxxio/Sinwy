@@ -59,6 +59,30 @@ export const rowShape = (
 		: "square";
 };
 
+const SHAPE_NAMES: Record<ImageShape, string> = {
+	wide: "Wide",
+	square: "Square",
+	auto: "Original",
+};
+
+const PHOTO_KINDS: Record<ImageShape, string> = {
+	wide: "landscape",
+	square: "square",
+	auto: "portrait",
+};
+
+/** What the line under Shape says after an upload set `aspect` on a photo whose own shape is `photo`. */
+export const uploadNotice = (
+	photo: ImageShape,
+	aspect: ImageShape,
+	inRow: boolean,
+) => {
+	if (aspect !== photo)
+		return `Set to ${SHAPE_NAMES[aspect]} so the photos in this row line up.`;
+	const set = `Set to ${SHAPE_NAMES[aspect]} for your ${PHOTO_KINDS[photo]} photo.`;
+	return inRow ? `${set} The other photos in this row match.` : set;
+};
+
 /** How many photos the Photos panel lets a block reach; stored pages and drags may hold more. */
 export const PANEL_PHOTO_LIMIT = 8;
 
