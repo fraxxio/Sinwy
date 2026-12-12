@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
+	cropHint,
+	cropOf,
 	type ImageEncoding,
 	MAX_IMAGE_SIDE,
 	newPhotoShape,
@@ -7,6 +9,7 @@ import {
 	planImageResize,
 	rowShape,
 	shapeFor,
+	uploadNotice,
 } from "../components/page-editor/images";
 
 const JPEG_STEPS: readonly ImageEncoding[] = [
@@ -88,16 +91,30 @@ describe("rowShape", () => {
 	});
 
 	it("stays wide while every photo is landscape, ignoring empty slots", () => {
-		expect(rowShape("wide", [])).toBe("wide");
-		expect(rowShape("wide", [{ src: "", aspect: "square" }])).toBe("wide");
-		expect(rowShape("wide", [photo("wide"), { aspect: "auto" }])).toBe("wide");
+		expect(rowShape("wide", "square", [])).toBe("wide");
+		expect(rowShape("wide", "square", [{ src: "", aspect: "square" }])).toBe(
+			"wide",
+		);
+		expect(rowShape("wide", "wide", [photo("wide"), { aspect: "auto" }])).toBe(
+			"wide",
+		);
 	});
 
 	it("turns square when the new photo or any other one isn't landscape", () => {
-		expect(rowShape("auto", [])).toBe("square");
-		expect(rowShape("square", [photo("wide")])).toBe("square");
-		expect(rowShape("wide", [photo("square")])).toBe("square");
-		expect(rowShape("wide", [photo("auto")])).toBe("square");
+		expect(rowShape("auto", "square", [])).toBe("square");
+		expect(rowShape("square", "wide", [photo("wide")])).toBe("square");
+		expect(rowShape("wide", "wide", [photo("square")])).toBe("square");
+		expect(rowShape("wide", "square", [photo("auto")])).toBe("square");
+	});
+
+	it("keeps Original while the uploaded slot and every other photo have it", () => {
+		expect(rowShape("wide", "auto", [])).toBe("auto");
+		expect(rowShape("wide", "auto", [photo("auto"), { aspect: "auto" }])).toBe(
+			"auto",
+		);
+		expect(rowShape("square", "auto", [photo("auto")])).toBe("auto");
+		expect(rowShape("wide", "auto", [photo("wide")])).toBe("wide");
+		expect(rowShape("wide", "wide", [photo("auto")])).toBe("square");
 	});
 });
 
@@ -119,6 +136,85 @@ describe("newPhotoShape", () => {
 		expect(newPhotoShape([])).toBe("square");
 		expect(newPhotoShape([{ aspect: "tall" }, {}])).toBe("square");
 		expect(newPhotoShape([{}, {}])).toBe("square");
+	});
+});
+
+describe("uploadNotice", () => {
+	it("names the photo's shape for a Photo outside a row", () => {
+		expect(uploadNotice("wide", "wide", false)).toBe(
+			"Set to Wide for your landscape photo.",
+		);
+		expect(uploadNotice("auto", "auto", false)).toBe(
+			"Set to Original for your portrait photo.",
+		);
+		expect(uploadNotice("square", "square", false)).toBe(
+			"Set to Square for your square photo.",
+		);
+	});
+
+	it("says the other photos match when the row takes the photo's shape", () => {
+		expect(uploadNotice("wide", "wide", true)).toBe(
+			"Set to Wide for your landscape photo. The other photos in this row match.",
+		);
+	});
+
+	it("says the row lines up when it couldn't take the photo's shape", () => {
+		expect(uploadNotice("auto", "square", true)).toBe(
+			"Set to Square so the photos in this row line up.",
+		);
+		expect(uploadNotice("wide", "square", true)).toBe(
+			"Set to Square so the photos in this row line up.",
+		);
+	});
+});
+
+describe("cropOf", () => {
+	it("hides nothing of a 16:9 photo in Wide", () => {
+		expect(cropOf(1600, 900, "wide")).toBeNull();
+		expect(cropOf(1920, 1080, "wide")).toBeNull();
+	});
+
+	it("hides a quarter of a 4:3 photo's height in Wide, split top and bottom", () => {
+		expect(cropOf(1200, 900, "wide")).toEqual({
+			hides: "top and bottom",
+			fraction: expect.closeTo(0.25, 10),
+		});
+	});
+
+	it("hides the top and bottom of a portrait photo in Square", () => {
+		expect(cropOf(900, 1200, "square")).toEqual({
+			hides: "top and bottom",
+			fraction: expect.closeTo(0.25, 10),
+		});
+	});
+
+	it("hides the sides of a panorama in Square", () => {
+		expect(cropOf(3000, 800, "square")).toEqual({
+			hides: "sides",
+			fraction: expect.closeTo(1 - 800 / 3000, 10),
+		});
+	});
+
+	it("hides nothing in Original, or without a Shape or a size", () => {
+		expect(cropOf(1200, 900, "auto")).toBeNull();
+		expect(cropOf(1200, 900, undefined)).toBeNull();
+		expect(cropOf(0, 0, "wide")).toBeNull();
+	});
+});
+
+describe("cropHint", () => {
+	it("names what the Shape hides and suggests Original from a tenth of the photo", () => {
+		expect(cropHint("wide", cropOf(1200, 900, "wide"))).toBe(
+			"Wide hides the top and bottom of this photo. Choose Original to show all of it.",
+		);
+		expect(cropHint("square", cropOf(3000, 800, "square"))).toBe(
+			"Square hides the sides of this photo. Choose Original to show all of it.",
+		);
+	});
+
+	it("says nothing when less than a tenth is hidden", () => {
+		expect(cropHint("wide", { hides: "sides", fraction: 0.09 })).toBeNull();
+		expect(cropHint("wide", null)).toBeNull();
 	});
 });
 

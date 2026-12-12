@@ -1510,7 +1510,7 @@ test.describe("photos", () => {
 		return Buffer.from(base64, "base64");
 	};
 
-	test("a photo from the device fills an Image with a fitting shape in one undo step, the Photos row keeps one shape, and a text file is refused", async ({
+	test("a photo from the device fills an Image with a fitting shape in one undo step, the Photos row keeps one shape and says so under Shape, and a text file is refused", async ({
 		page,
 		pages,
 		editor,
@@ -1534,6 +1534,15 @@ test.describe("photos", () => {
 		const photo = editor.block("photo-1").locator("img");
 		const shape = editor.settings.getByRole("combobox", { name: "Shape" });
 		const fileInput = editor.settings.getByLabel("Upload photo");
+		const wideNotice = editor.settings.getByText(
+			"Set to Wide for your landscape photo. The other photos in this row match.",
+		);
+		const lineUpNotice = editor.settings.getByText(
+			"Set to Square so the photos in this row line up.",
+		);
+		const rowLine = editor.settings.getByText(
+			"Every photo in this row uses this shape.",
+		);
 
 		await editor.block("photo-1").click();
 		await expect(editor.selected).toHaveText("Photo");
@@ -1547,6 +1556,7 @@ test.describe("photos", () => {
 		});
 		await expect(photo).toHaveAttribute("src", stored);
 		await expect(shape).toContainText("Wide");
+		await expect(wideNotice).toBeVisible();
 		await expect(
 			editor.settings.getByText("Describe the photo for people"),
 		).toBeVisible();
@@ -1554,9 +1564,11 @@ test.describe("photos", () => {
 		await editor.button("Undo").click();
 		await expect(photo).toHaveCount(0);
 		await expect(shape).toContainText("Square");
+		await expect(wideNotice).toBeHidden();
 		await editor.button("Redo").click();
 		await expect(photo).toHaveAttribute("src", stored);
 		await expect(shape).toContainText("Wide");
+		await expect(wideNotice).toBeVisible();
 
 		await fileInput.setInputFiles({
 			name: "notes.txt",
@@ -1570,6 +1582,8 @@ test.describe("photos", () => {
 
 		await editor.block("photo-2").click();
 		await expect(shape).toContainText("Wide");
+		await expect(rowLine).toBeVisible();
+		await expect(wideNotice).toBeHidden();
 		await fileInput.setInputFiles({
 			name: "chair.jpg",
 			mimeType: "image/jpeg",
@@ -1580,6 +1594,18 @@ test.describe("photos", () => {
 			stored,
 		);
 		await expect(shape).toContainText("Square");
+		await expect(lineUpNotice).toBeVisible();
+		await expect(rowLine).toBeVisible();
+
+		// Puck records history 250 ms after a change; a pick sooner joins the upload's undo step
+		await page.waitForTimeout(300);
+		await shape.click();
+		await page.getByRole("option", { name: "Original", exact: true }).click();
+		await expect(shape).toContainText("Original");
+		await expect(lineUpNotice).toBeHidden();
+		await editor.button("Undo").click();
+		await expect(shape).toContainText("Square");
+		await expect(lineUpNotice).toBeHidden();
 
 		await editor.save();
 		const [photos] = await pages.saved(pageId);
@@ -1589,6 +1615,94 @@ test.describe("photos", () => {
 		expect(first?.props["aspect"]).toBe("square");
 		expect(second?.props["aspect"]).toBe("square");
 		expect(JSON.stringify(photos)).not.toMatch(/blob:|data:/);
+	});
+
+	test("a Shape picked on one photo sets the whole Photos row in one undo step, an upload into an Original row keeps Original, and a Photo outside a row changes alone", async ({
+		page,
+		pages,
+		editor,
+	}) => {
+		const filled = (id: string): Block => ({
+			type: "Image",
+			props: { id, src: "/logo512.png", alt: "", aspect: "wide" },
+		});
+		const pageId = await pages.create([
+			section("gallery", [
+				{
+					type: "Photos",
+					props: {
+						id: "photos",
+						gap: "medium",
+						phoneLayout: "stack",
+						items: [filled("photo-1"), filled("photo-2")],
+					},
+				},
+				filled("single"),
+			]),
+		]);
+		await editor.open(pageId);
+		const shape = editor.settings.getByRole("combobox", { name: "Shape" });
+		const rowLine = editor.settings.getByText(
+			"Every photo in this row uses this shape.",
+		);
+		const img = (id: string) => editor.block(id).locator("img");
+		const chooseShape = async (option: string) => {
+			await shape.click();
+			await page.getByRole("option", { name: option, exact: true }).click();
+		};
+
+		await editor.block("photo-2").click();
+		await expect(shape).toContainText("Wide");
+		await expect(rowLine).toBeVisible();
+		await chooseShape("Original");
+		await expect(shape).toContainText("Original");
+		for (const id of ["photo-1", "photo-2"])
+			await expect(img(id)).not.toHaveClass(/aspect-video/);
+		await expect(img("single")).toHaveClass(/aspect-video/);
+
+		await editor.button("Undo").click();
+		await expect(shape).toContainText("Wide");
+		for (const id of ["photo-1", "photo-2"])
+			await expect(img(id)).toHaveClass(/aspect-video/);
+		await editor.button("Redo").click();
+		await expect(shape).toContainText("Original");
+		await editor.block("photo-1").click();
+		await expect(shape).toContainText("Original");
+		await expect(rowLine).toBeVisible();
+
+		await editor.save();
+		const aspects = async () => {
+			const [gallery] = await pages.saved(pageId);
+			const [photos, single] = (gallery?.props["items"] ?? []) as Block[];
+			return [
+				...((photos?.props["items"] ?? []) as Block[]),
+				...(single ? [single] : []),
+			].map((block) => block.props["aspect"]);
+		};
+		expect(await aspects()).toEqual(["auto", "auto", "wide"]);
+
+		await editor.block("photo-2").click();
+		await editor.settings.getByLabel("Upload photo").setInputFiles({
+			name: "salon.jpg",
+			mimeType: "image/jpeg",
+			buffer: await jpeg(page, 1600, 900),
+		});
+		await expect(img("photo-2")).toHaveAttribute(
+			"src",
+			/\/api\/files\/pages\//,
+		);
+		await expect(shape).toContainText("Original");
+		await expect(img("photo-1")).not.toHaveClass(/aspect-/);
+
+		await editor.block("single").click();
+		await expect(editor.selected).toHaveText("Photo");
+		await expect(rowLine).toBeHidden();
+		await chooseShape("Square");
+		await expect(img("single")).toHaveClass(/aspect-square/);
+		for (const id of ["photo-1", "photo-2"])
+			await expect(img(id)).not.toHaveClass(/aspect-/);
+		await editor.save();
+		expect(await aspects()).toEqual(["auto", "auto", "square"]);
 	});
 
 	/** Holds photo uploads at the network until `release` is called. */
@@ -1716,6 +1830,97 @@ test.describe("photos", () => {
 		expect(JSON.stringify(await pages.saved(pageId))).not.toMatch(
 			/"src":"[^"]/,
 		);
+	});
+
+	test.describe("crop", () => {
+		test.use({ seed: "photoCrops" });
+
+		test("the photo preview dims what the Shape crops and the line under Shape names it, after any upload notice and not while uploading", async ({
+			page,
+			pages,
+			editor,
+		}) => {
+			const pageId = await pages.create([
+				section("gallery", [
+					{
+						type: "Image",
+						props: { id: "wide-photo", src: "", alt: "", aspect: "wide" },
+					},
+					emptyPhoto("square-photo"),
+				]),
+			]);
+			await editor.open(pageId);
+			const shape = editor.settings.getByRole("combobox", { name: "Shape" });
+			const preview = editor.settings.locator(
+				'section[aria-label="Photo preview"]',
+			);
+			const frame = preview.locator("[data-crop]");
+			const upload = async (width: number, height: number) =>
+				editor.settings.getByLabel("Upload photo").setInputFiles({
+					name: "salon.jpg",
+					mimeType: "image/jpeg",
+					buffer: await jpeg(page, width, height),
+				});
+			const chooseShape = async (option: string) => {
+				await shape.click();
+				await page.getByRole("option", { name: option, exact: true }).click();
+			};
+			const topAndBottom = editor.settings.getByText(
+				"Wide hides the top and bottom of this photo. Choose Original to show all of it.",
+			);
+			const sides = editor.settings.getByText(
+				"Square hides the sides of this photo. Choose Original to show all of it.",
+			);
+			const wideNotice = editor.settings.getByText(
+				"Set to Wide for your landscape photo.",
+			);
+
+			await editor.select("wide-photo");
+			const release = await holdUploads(page);
+			await upload(1200, 900);
+			await expect(editor.settings.getByText("Uploading…")).toBeVisible();
+			await expect(preview.locator("img")).toBeVisible();
+			await expect(frame).toHaveCount(0);
+			await expect(topAndBottom).toBeHidden();
+			release();
+			await expect(editor.block("wide-photo").locator("img")).toHaveAttribute(
+				"src",
+				/\/api\/files\/pages\//,
+			);
+			await expect(shape).toContainText("Wide");
+			await expect(wideNotice).toBeHidden();
+			await expect(topAndBottom).toBeVisible();
+			await expect(frame).toHaveAttribute("data-crop", "top and bottom");
+			const shown = await preview.locator("img").boundingBox();
+			const kept = await frame.boundingBox();
+			if (!shown || !kept) throw new Error("no preview or frame box");
+			const nearPixel = (actual: number, expected: number) =>
+				expect(Math.abs(actual - expected)).toBeLessThan(1.5);
+			nearPixel(kept.width, shown.width);
+			nearPixel(kept.height, shown.height * 0.75);
+			nearPixel(kept.y, shown.y + shown.height / 8);
+
+			await chooseShape("Original");
+			await expect(topAndBottom).toBeHidden();
+			await expect(frame).toHaveCount(0);
+
+			await upload(1600, 900);
+			await expect(shape).toContainText("Wide");
+			await expect(wideNotice).toBeVisible();
+			await expect(frame).toHaveCount(0);
+			await expect(topAndBottom).toBeHidden();
+
+			await editor.select("square-photo");
+			await upload(1200, 900);
+			await expect(shape).toContainText("Wide");
+			await expect(wideNotice).toBeVisible();
+			await expect(frame).toHaveAttribute("data-crop", "top and bottom");
+			await expect(topAndBottom).toBeHidden();
+			await chooseShape("Square");
+			await expect(wideNotice).toBeHidden();
+			await expect(sides).toBeVisible();
+			await expect(frame).toHaveAttribute("data-crop", "sides");
+		});
 	});
 
 	test.describe("empty slots", () => {

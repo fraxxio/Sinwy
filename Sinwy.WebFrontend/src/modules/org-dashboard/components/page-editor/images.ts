@@ -1,4 +1,5 @@
 import { type BlockNode, IMAGE_UPLOAD_LIMITS } from "@sinwy/shared";
+import { SHAPE_RATIOS } from "#/shared/components/page-builder/blocks";
 import { imageSrc } from "#/shared/components/page-builder/urls";
 
 export const MAX_IMAGE_SIDE = 2400;
@@ -42,15 +43,73 @@ export const shapeFor = (width: number, height: number): ImageShape => {
 	return "square";
 };
 
-/** A Photos row keeps one shape: Wide while every photo in it is landscape, otherwise Square. Empty slots don't count. */
+/**
+ * A Photos row keeps one shape: Original while the uploaded slot and every other photo have it, since it never crops;
+ * otherwise Wide while every photo in it is landscape, else Square. Empty slots don't count towards landscape.
+ */
 export const rowShape = (
 	uploaded: ImageShape,
+	current: unknown,
 	others: readonly { src?: unknown; aspect?: unknown }[],
-): ImageShape =>
-	uploaded === "wide" &&
-	others.every((other) => !other.src || other.aspect === "wide")
+): ImageShape => {
+	if (current === "auto" && others.every((other) => other.aspect === "auto"))
+		return "auto";
+	return uploaded === "wide" &&
+		others.every((other) => !other.src || other.aspect === "wide")
 		? "wide"
 		: "square";
+};
+
+const SHAPE_NAMES: Record<ImageShape, string> = {
+	wide: "Wide",
+	square: "Square",
+	auto: "Original",
+};
+
+const PHOTO_KINDS: Record<ImageShape, string> = {
+	wide: "landscape",
+	square: "square",
+	auto: "portrait",
+};
+
+/** What the line under Shape says after an upload set `aspect` on a photo whose own shape is `photo`. */
+export const uploadNotice = (
+	photo: ImageShape,
+	aspect: ImageShape,
+	inRow: boolean,
+) => {
+	if (aspect !== photo)
+		return `Set to ${SHAPE_NAMES[aspect]} so the photos in this row line up.`;
+	const set = `Set to ${SHAPE_NAMES[aspect]} for your ${PHOTO_KINDS[photo]} photo.`;
+	return inRow ? `${set} The other photos in this row match.` : set;
+};
+
+export type Crop = { hides: "top and bottom" | "sides"; fraction: number };
+
+/** What a Shape cuts off a `width` × `height` photo, as the share of its height or width; null when it shows all of it. */
+export const cropOf = (
+	width: number,
+	height: number,
+	shape: unknown,
+): Crop | null => {
+	if (shape !== "wide" && shape !== "square") return null;
+	if (!(width > 0 && height > 0)) return null;
+	const photo = width / height;
+	const frame = SHAPE_RATIOS[shape];
+	if (photo === frame) return null;
+	return photo < frame
+		? { hides: "top and bottom", fraction: 1 - photo / frame }
+		: { hides: "sides", fraction: 1 - frame / photo };
+};
+
+/** The settings preview dims any crop from this share up, and the line under Shape names crops from the next. */
+export const CROP_FRAME_MIN = 0.01;
+const CROP_HINT_MIN = 0.1;
+
+export const cropHint = (shape: unknown, crop: Crop | null) =>
+	crop && crop.fraction >= CROP_HINT_MIN
+		? `${SHAPE_NAMES[shape as ImageShape]} hides the ${crop.hides} of this photo. Choose Original to show all of it.`
+		: null;
 
 /** How many photos the Photos panel lets a block reach; stored pages and drags may hold more. */
 export const PANEL_PHOTO_LIMIT = 8;

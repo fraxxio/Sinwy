@@ -195,3 +195,21 @@ Rules: [org-rules-map.md](org-rules-map.md) §9 and §11.
 
 Rules: [bookings-mvp-plan.md](bookings-mvp-plan.md) Decisions; lifecycle in
 [org-rules-map.md](org-rules-map.md) §9 and §11.
+
+## 13. Pages and the page editor (owner)
+
+```text
+/dashboard/<slug>/pages → list of pages (title links to the page)
+├─ New page → title and slug → draft
+└─ a page → publishing, details, SEO, "Edit content"
+    → /dashboard/<slug>/pages/<id>/edit
+    ├─ empty page → ready-made blocks to Add (Hero, Section, Photos, …)
+    ├─ Photos → a row of photo slots; each photo's panel: upload, description, Shape
+    │   ├─ upload → the row's Shape follows the photos (Original stays Original;
+    │   │   else Wide while all are landscape, otherwise Square); a line under Shape says so
+    │   ├─ hand-picked Shape → set on every photo in the row
+    │   └─ settings preview dims what the Shape crops; a large crop suggests Original
+    ├─ Desktop | Phone preview; undo and redo
+    └─ Publish changes → live at /<slug>/<page slug>; badge "Live",
+       or "Changes not live yet" while the draft differs
+```

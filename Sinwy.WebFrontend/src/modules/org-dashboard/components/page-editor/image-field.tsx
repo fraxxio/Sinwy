@@ -16,7 +16,16 @@ import { Button } from "#/shared/components/ui/button";
 import { Input } from "#/shared/components/ui/input";
 import { cn } from "#/shared/lib/utils";
 import { EditorField, usePuck } from "./editor-fields";
-import { type ImageShape, rowShape } from "./images";
+import {
+	CROP_FRAME_MIN,
+	cropOf,
+	type ImageShape,
+	rowShape,
+	uploadNotice,
+} from "./images";
+import { photosRowOf } from "./photo-row";
+import { PhotoSizesContext, usePhotoSize } from "./photo-sizes";
+import { ShapeNoticesContext } from "./shape-notices";
 import { isBusy, type Uploads } from "./uploads";
 
 export const EditorUploadsContext = createContext<Uploads | null>(null);
@@ -27,57 +36,64 @@ const noUploads = () => () => {};
 
 /**
  * Writes the uploaded photo, and the shape that fits it where the block has one, as a single history entry. In a
- * Photos row every photo takes the same shape, so the row stays even.
+ * Photos row every photo takes the same shape, so the row stays even. When that changes a shape, the photo's Shape
+ * says so.
  */
 export function useWriteImage() {
 	const getPuck = useGetPuck();
+	const notices = use(ShapeNoticesContext);
 	return (blockId: string, name: string, src: string, shape: ImageShape) => {
-		const { dispatch, getItemBySelector, getSelectorForId } = getPuck();
-		const at = getSelectorForId(blockId);
-		const item = at && getItemBySelector(at);
+		const puck = getPuck();
+		const at = puck.getSelectorForId(blockId);
+		const item = at && puck.getItemBySelector(at);
 		if (!at || !item) return false;
-		const [parentId = "", slot = ""] = at.zone.split(":");
-		const rowAt = getSelectorForId(parentId);
-		const row = rowAt && getItemBySelector(rowAt);
-		if (rowAt && row?.type === "Photos") {
-			const photos = row.props[slot] as ComponentData[];
+		const note = (aspect: ImageShape, changed: boolean, inRow: boolean) => {
+			if (changed)
+				notices?.set(blockId, {
+					src,
+					aspect,
+					line: uploadNotice(shape, aspect, inRow),
+				});
+		};
+		const row = photosRowOf(puck, blockId);
+		if (row) {
 			const aspect = rowShape(
 				shape,
-				photos
+				item.props["aspect"],
+				row.photos
 					.filter((p) => p.props.id !== blockId)
 					.map(({ props }) => ({ src: props["src"], aspect: props["aspect"] })),
 			);
-			dispatch({
-				type: "replace",
-				destinationZone: rowAt.zone,
-				destinationIndex: rowAt.index,
-				data: {
-					...row,
+			notices?.clear(row.photos.map((p) => p.props.id));
+			note(
+				aspect,
+				row.photos.some((p) => p.props["aspect"] !== aspect),
+				true,
+			);
+			row.replace(
+				row.photos.map((p) => ({
+					...p,
 					props: {
-						...row.props,
-						[slot]: photos.map((p) => ({
-							...p,
-							props: {
-								...p.props,
-								...(p.props.id === blockId && { [name]: src }),
-								aspect,
-							},
-						})),
+						...p.props,
+						...(p.props.id === blockId && { [name]: src }),
+						aspect,
 					},
-				},
-			});
+				})),
+			);
 			return true;
 		}
-		const fields = (BLOCKS as Blocks)[item.type]?.fields ?? {};
+		const hasShape = "aspect" in ((BLOCKS as Blocks)[item.type]?.fields ?? {});
+		notices?.clear([blockId]);
+		note(shape, hasShape && item.props["aspect"] !== shape, false);
 		const data: ComponentData = {
 			...item,
 			props: {
 				...item.props,
 				[name]: src,
-				...("aspect" in fields && { aspect: shape }),
+				...(hasShape && { aspect: shape }),
 			},
 		};
-		dispatch({
+		puck.dispatch({
 			type: "replace",
 			destinationZone: at.zone,
 			destinationIndex: at.index,
@@ -85,6 +101,62 @@ export function useWriteImage() {
 		});
 		return true;
 	};
+}
+
+/**
+ * The whole photo, sized to its own proportions once loaded, with the part its Shape crops on the page dimmed. Not
+ * while uploading: the preview is then the new photo but the Shape still the old one's.
+ */
+function PhotoPreview({
+	src,
+	aspect,
+	busy,
+}: {
+	src: string;
+	aspect: unknown;
+	busy: boolean;
+}) {
+	const sizes = use(PhotoSizesContext);
+	const size = usePhotoSize(src);
+	const crop = size && !busy ? cropOf(size.width, size.height, aspect) : null;
+	const edge = crop && crop.fraction >= CROP_FRAME_MIN ? crop.fraction / 2 : 0;
+	return (
+		<div
+			className="relative w-full overflow-hidden"
+			style={
+				size && {
+					aspectRatio: `${size.width} / ${size.height}`,
+					width: `min(100%, ${(12 * size.width) / size.height}rem)`,
+				}
+			}
+		>
+			<img
+				src={src}
+				alt=""
+				className={cn(
+					"max-h-48 w-full object-contain",
+					size && "h-full",
+					busy && "opacity-60",
+				)}
+				onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => {
+					if (naturalWidth > 0 && naturalHeight > 0)
+						sizes?.set(src, { width: naturalWidth, height: naturalHeight });
+				}}
+			/>
+			{crop && edge > 0 && (
+				<div
+					aria-hidden
+					data-crop={crop.hides}
+					className="absolute border border-white/80 shadow-[0_0_0_100vmax_rgb(0_0_0/0.55)]"
+					style={
+						crop.hides === "sides"
+							? { inset: `0 ${edge * 100}%` }
+							: { inset: `${edge * 100}% 0` }
+					}
+				/>
+			)}
+		</div>
+	);
 }
 
 function ImageField({
@@ -104,6 +176,7 @@ function ImageField({
 	const blockId = usePuck(
 		(s) => s.selectedItem?.props.id as string | undefined,
 	);
+	const aspect = usePuck((s) => s.selectedItem?.props["aspect"]);
 	const key = blockId ? `${blockId}:${name}` : null;
 	const write = useWriteImage();
 	const inputId = useId();
@@ -160,14 +233,7 @@ function ImageField({
 				onDrop={onDrop}
 			>
 				{image ? (
-					<img
-						src={image}
-						alt=""
-						className={cn(
-							"max-h-48 w-full object-contain",
-							busy && "opacity-60",
-						)}
-					/>
+					<PhotoPreview src={image} aspect={aspect} busy={busy} />
 				) : (
 					!busy && (
 						<div className="grid justify-items-center gap-1 p-4 text-center text-muted-foreground text-xs">
