@@ -1174,10 +1174,95 @@ test.describe("autosave", () => {
 	});
 });
 
+test.describe("move buttons", () => {
+	test.use({ seed: "moves" });
+
+	test("the move buttons name what moves and follow the preview: a photo goes left and right in its row, up and down when the phone stacks it", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create([
+			section("salon", [
+				{
+					type: "Photos",
+					props: {
+						id: "row",
+						gap: "medium",
+						phoneLayout: "stack",
+						items: ["a", "b", "c"].map((n) =>
+							photoBlock(`photo-${n}`, "/logo512.png"),
+						),
+					},
+				},
+			]),
+			section("hours", [
+				heading("hours-title", "Opening hours"),
+				{
+					type: "Columns",
+					props: {
+						id: "columns",
+						count: "2",
+						column1: [heading("address", "Address"), heading("phone", "Phone")],
+						column2: [],
+						column3: [],
+						column4: [],
+					},
+				},
+			]),
+		]);
+		await editor.open(pageId);
+		const left = editor.button("Move photo left");
+		const right = editor.button("Move photo right");
+
+		await editor.block("photo-b").click();
+		await expect(editor.selected).toHaveText("Photo");
+		await expect(left).toBeEnabled();
+		expect(await whole(right)).toBe(true);
+		await right.click();
+		await expect(right).toBeDisabled();
+		await editor.save();
+		const [salon] = await pages.saved(pageId);
+		const [row] = (salon?.props["items"] ?? []) as Block[];
+		expect(
+			((row?.props["items"] ?? []) as Block[]).map((photo) => photo.props.id),
+		).toEqual(["photo-a", "photo-c", "photo-b"]);
+
+		await editor.button("Phone").click();
+		await expect(editor.button("Move photo up")).toBeEnabled();
+		await expect(editor.button("Move photo down")).toBeDisabled();
+		await expect(left).toHaveCount(0);
+
+		await editor.button("Select parent block").click();
+		await expect(editor.selected).toHaveText("Photos");
+		await editor.settings.getByText("Side by side", { exact: true }).click();
+		await expect(
+			editor.settings.getByRole("radio", { name: "Side by side" }),
+		).toBeChecked();
+		// below the Photos bar, which covers the top of a phone-wide photo
+		const narrow = editor.block("photo-b");
+		await narrow.click({
+			position: { x: 8, y: (await box(narrow)).height - 8 },
+		});
+		await expect(editor.selected).toHaveText("Photo");
+		await expect(right).toBeDisabled();
+		await expect(left).toBeEnabled();
+
+		await editor.button("Desktop").click();
+		await editor.block("address").click();
+		await expect(editor.button("Move up in column")).toBeDisabled();
+		await expect(editor.button("Move down in column")).toBeEnabled();
+		expect(await whole(editor.button("Move down in column"))).toBe(true);
+		await editor.select("salon");
+		await expect(editor.selected).toHaveText("Section");
+		await expect(editor.button("Move up")).toBeDisabled();
+		await expect(editor.button("Move down")).toBeEnabled();
+	});
+});
+
 test.describe("toast placement", () => {
 	test.use({ seed: "toasts" });
 
-	test("the publish toast leaves Move up and Move down in the settings panel uncovered and working", async ({
+	test("the publish toast leaves the settings panel's move buttons uncovered and working", async ({
 		pages,
 		editor,
 	}) => {
@@ -1197,10 +1282,10 @@ test.describe("toast placement", () => {
 		await expect(published).toBeVisible();
 		await expect.poll(() => overCanvas(editor, published)).toBe(true);
 
-		await editor.button("Move up").click();
-		await expect(editor.button("Move up")).toBeDisabled();
-		await editor.button("Move down").click();
-		await expect(editor.button("Move up")).toBeEnabled();
+		await editor.button("Move up in section").click();
+		await expect(editor.button("Move up in section")).toBeDisabled();
+		await editor.button("Move down in section").click();
+		await expect(editor.button("Move up in section")).toBeEnabled();
 		await expect(published).toBeVisible();
 	});
 

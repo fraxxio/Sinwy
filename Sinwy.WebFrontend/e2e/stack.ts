@@ -39,6 +39,7 @@ export type Stack = {
 	bar: SeededOrg;
 	richText: SeededOrg;
 	toasts: SeededOrg;
+	moves: SeededOrg;
 	starter: SeededOrg;
 };
 

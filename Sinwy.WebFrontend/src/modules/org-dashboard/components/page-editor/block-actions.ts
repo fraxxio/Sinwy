@@ -265,7 +265,11 @@ export function refusedDropNotice(
 	const around = blockTitle(found.parent, blocks);
 	const stayed = `This ${label} can't go there on its own, so it stayed in ${around ? `“${around}”` : `its ${parent}`}.`;
 	const crumb = canvasLabel(content, found.parent.props.id, blocks);
-	return `${stayed} To move the whole ${parent}, click “${crumb}” in the ${label}'s bar, then drag the ${parent} by ⠿ or use Move up and Move down.`;
+	const at = selectorFor(content, found.parent.props.id, blocks);
+	// A parent is never a photo in a row, so the preview's width doesn't change its labels.
+	const move = at && moveLabels(content, at, Number.POSITIVE_INFINITY, blocks);
+	const buttons = move ? ` or use ${move.back} and ${move.forward}` : "";
+	return `${stayed} To move the whole ${parent}, click “${crumb}” in the ${label}'s bar, then drag the ${parent} by ⠿${buttons}.`;
 }
 
 /** The top-level block a new block is wrapped in when it can't go at the top level itself. */
@@ -414,6 +418,57 @@ export function moveTarget(
 	const siblings = zoneContent(content, zone, blocks);
 	const target = index + step;
 	return siblings && target >= 0 && target < siblings.length ? target : null;
+}
+
+/** Tailwind's `sm` breakpoint, below which a Photos row set to stack on a phone shows one photo per line. */
+export const SMALL_SCREEN = 640;
+
+export type MoveLabels = {
+	axis: "vertical" | "horizontal";
+	back: string;
+	forward: string;
+};
+
+/**
+ * What the two move buttons say for the block at `selector`, in the direction the preview at `viewportWidth` shows
+ * its slot: a photo names itself and follows its row, any other nested block names the block it moves within.
+ */
+export function moveLabels(
+	content: readonly BlockNode[],
+	{ zone, index }: Selector,
+	viewportWidth: number,
+	blocks: Blocks = BLOCKS,
+): MoveLabels {
+	const vertical = (scope: string): MoveLabels => ({
+		axis: "vertical",
+		back: `Move up${scope}`,
+		forward: `Move down${scope}`,
+	});
+	if (zone === ROOT_ZONE) return vertical("");
+	const parent = findBlock(content, splitZone(zone).parentId, blocks);
+	if (!parent) return vertical("");
+	if (parent.type === "Photos") {
+		const moved = zoneContent(content, zone, blocks)?.[index];
+		const photo = labelOf(moved?.type ?? "Image", blocks).toLowerCase();
+		const stacked =
+			parent.props["phoneLayout"] !== "row" && viewportWidth < SMALL_SCREEN;
+		return stacked
+			? {
+					axis: "vertical",
+					back: `Move ${photo} up`,
+					forward: `Move ${photo} down`,
+				}
+			: {
+					axis: "horizontal",
+					back: `Move ${photo} left`,
+					forward: `Move ${photo} right`,
+				};
+	}
+	const scope =
+		parent.type === "Columns"
+			? "column"
+			: labelOf(parent.type, blocks).toLowerCase();
+	return vertical(` in ${scope}`);
 }
 
 /** The slots the canvas shows: Columns renders only its first `count` columns. */

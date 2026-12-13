@@ -16,6 +16,7 @@ import {
 	deletedNotice,
 	drawerGroups,
 	labelWithin,
+	moveLabels,
 	moveTarget,
 	parentSelector,
 	placementFor,
@@ -120,6 +121,70 @@ describe("moveTarget", () => {
 	it("finds nothing for an unknown zone or a prop that isn't a slot", () => {
 		expect(zoneContent(content, "missing:items")).toBeUndefined();
 		expect(zoneContent(content, "heading-1:text")).toBeUndefined();
+	});
+});
+
+describe("moveLabels", () => {
+	const photos = (phoneLayout: string) =>
+		block("Photos", "photos-1", {
+			phoneLayout,
+			items: [block("Image", "image-a"), block("Image", "image-b")],
+		});
+	const page = (phoneLayout = "stack") => [
+		block("Section", "section-1", {
+			items: [
+				block("Heading", "heading-1"),
+				photos(phoneLayout),
+				block("Columns", "columns-1", {
+					column1: [block("Heading", "heading-2")],
+					column2: [block("Heading", "heading-3")],
+				}),
+			],
+		}),
+		block("Hero", "hero-1", { items: [block("Heading", "heading-4")] }),
+	];
+	const photo = { zone: "photos-1:items", index: 1 };
+	const labels = (zone: string) => moveLabels(page(), { zone, index: 0 }, 1280);
+
+	it("keeps up and down for a top-level block", () => {
+		expect(labels(ROOT_ZONE)).toEqual({
+			axis: "vertical",
+			back: "Move up",
+			forward: "Move down",
+		});
+	});
+
+	it("names the block a nested block moves within", () => {
+		expect(labels("section-1:items")).toMatchObject({
+			back: "Move up in section",
+			forward: "Move down in section",
+		});
+		expect(labels("hero-1:items").back).toBe("Move up in hero");
+		expect(labels("columns-1:column2")).toEqual({
+			axis: "vertical",
+			back: "Move up in column",
+			forward: "Move down in column",
+		});
+	});
+
+	it("moves a photo left and right in a row inside a section, whatever the section", () => {
+		expect(moveLabels(page(), photo, 1280)).toEqual({
+			axis: "horizontal",
+			back: "Move photo left",
+			forward: "Move photo right",
+		});
+	});
+
+	it("follows the phone preview: up and down when the row stacks, left and right when it doesn't", () => {
+		expect(moveLabels(page("stack"), photo, 375)).toEqual({
+			axis: "vertical",
+			back: "Move photo up",
+			forward: "Move photo down",
+		});
+		expect(moveLabels(page("row"), photo, 375).axis).toBe("horizontal");
+		expect(moveLabels(page("stack"), photo, 768).axis).toBe("horizontal");
+		expect(moveLabels(page("stack"), photo, 639).axis).toBe("vertical");
+		expect(moveLabels(page("stack"), photo, 640).axis).toBe("horizontal");
 	});
 });
 
@@ -430,6 +495,9 @@ describe("canvas names", () => {
 	it("explains a drop the zone refuses, pointing to the titled block around it", () => {
 		expect(refusedDropNotice(content(), "heading-1", ROOT_ZONE)).toBe(
 			"This Heading can't go there on its own, so it stayed in “Find us”. To move the whole section, click “Section · Find us” in the Heading's bar, then drag the section by ⠿ or use Move up and Move down.",
+		);
+		expect(refusedDropNotice(content(), "image-1", ROOT_ZONE)).toEndWith(
+			"then drag the columns by ⠿ or use Move up in section and Move down in section.",
 		);
 		expect(refusedDropNotice(content(), "heading-2", ROOT_ZONE)).toStartWith(
 			"This Heading can't go there on its own, so it stayed in its section.",
