@@ -209,6 +209,10 @@ Rules: [bookings-mvp-plan.md](bookings-mvp-plan.md) Decisions; lifecycle in
     │   │   else Wide while all are landscape, otherwise Square); a line under Shape says so
     │   ├─ hand-picked Shape → set on every photo in the row
     │   └─ settings preview dims what the Shape crops; a large crop suggests Original
+    ├─ Move buttons in the panel name what moves and follow the preview
+    │   (Move photo left/right, or up/down when the Phone preview stacks the row;
+    │   Move up in section / in column; a top-level block: Move up / Move down);
+    │   Alt+↑/↓ move any block, Alt+←/→ a side-by-side photo; other moves are drag-only
     ├─ Desktop | Phone preview; undo and redo
     └─ Publish changes → live at /<slug>/<page slug>; badge "Live",
        or "Changes not live yet" while the draft differs
