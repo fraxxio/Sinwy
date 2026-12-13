@@ -1177,24 +1177,25 @@ test.describe("autosave", () => {
 test.describe("move buttons", () => {
 	test.use({ seed: "moves" });
 
+	/** Photos a, b, c side by side, stacked on a phone. */
+	const photoRow = (): Block => ({
+		type: "Photos",
+		props: {
+			id: "row",
+			gap: "medium",
+			phoneLayout: "stack",
+			items: ["a", "b", "c"].map((n) =>
+				photoBlock(`photo-${n}`, "/logo512.png"),
+			),
+		},
+	});
+
 	test("the move buttons name what moves and follow the preview: a photo goes left and right in its row, up and down when the phone stacks it", async ({
 		pages,
 		editor,
 	}) => {
 		const pageId = await pages.create([
-			section("salon", [
-				{
-					type: "Photos",
-					props: {
-						id: "row",
-						gap: "medium",
-						phoneLayout: "stack",
-						items: ["a", "b", "c"].map((n) =>
-							photoBlock(`photo-${n}`, "/logo512.png"),
-						),
-					},
-				},
-			]),
+			section("salon", [photoRow()]),
 			section("hours", [
 				heading("hours-title", "Opening hours"),
 				{
@@ -1256,6 +1257,45 @@ test.describe("move buttons", () => {
 		await expect(editor.selected).toHaveText("Section");
 		await expect(editor.button("Move up")).toBeDisabled();
 		await expect(editor.button("Move down")).toBeEnabled();
+	});
+
+	test("Alt+← and Alt+→ move a photo along its side-by-side row and leave other blocks and the page alone", async ({
+		page,
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create([
+			section("salon", [photoRow()]),
+			section("hours", [
+				heading("hours-title", "Opening hours"),
+				heading("closing", "Closed on Sundays"),
+			]),
+		]);
+		await editor.open(pageId);
+		const url = page.url();
+
+		await editor.block("closing").click();
+		await expect(editor.selected).toHaveText("Heading");
+		await page.keyboard.press("Alt+ArrowLeft");
+		await page.keyboard.press("Alt+ArrowRight");
+		await expect(editor.button("Move up in section")).toBeEnabled();
+		await expect(editor.button("Move down in section")).toBeDisabled();
+
+		await editor.block("photo-a").click();
+		await expect(editor.selected).toHaveText("Photo");
+		await page.keyboard.press("Alt+ArrowRight");
+		await expect(editor.button("Move photo left")).toBeEnabled();
+		await expect(editor.selected).toHaveText("Photo");
+		await editor.save();
+		expect(page.url()).toBe(url);
+		const [salon, hours] = await pages.saved(pageId);
+		const [row] = (salon?.props["items"] ?? []) as Block[];
+		expect(
+			((row?.props["items"] ?? []) as Block[]).map((photo) => photo.props.id),
+		).toEqual(["photo-b", "photo-a", "photo-c"]);
+		expect(
+			((hours?.props["items"] ?? []) as Block[]).map((block) => block.props.id),
+		).toEqual(["hours-title", "closing"]);
 	});
 });
 

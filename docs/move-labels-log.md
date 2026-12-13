@@ -34,3 +34,32 @@ Finished phases of the [move labels plan](move-labels-plan.md).
 - Shipped: `moveLabels(content, selector, viewportWidth)` and `SMALL_SCREEN` (640) in `block-actions.ts`, returning `{ axis, back, forward }`; `BlockToolbar` shows them with ←/→ icons for a horizontal axis. `refusedDropNotice` names the parent's buttons through it ("…or use Move up in section and Move down in section." for a Columns in a Section). Unit tests for every parent type, the phone/tablet widths and 639/640; e2e test "the move buttons name what moves and follow the preview…" in a new `move buttons` describe.
 - Differs from plan: "Move down in column" (and the photo labels) don't fit half the 320px panel, so the two move buttons wrap onto two lines (`WRAPS` in `BlockChrome.tsx`). The new e2e test runs in its own seed org `moves` (added to `global-setup.ts` and `stack.ts`): adding it to `photos` pushed that org past the plan's page cap (409 on POST /pages in a later test). The toast test was renamed to "…leaves the settings panel's move buttons uncovered and working".
 - Checked in the running app: the whole Verify brief passed in a subagent run (Desktop left/right and the saved order, Phone up/down, "Side by side" back to left/right, column and Section labels). The wrapped buttons show their whole text with no overflow; there were no console or server errors. `bun run verify` exit 0; `bun run test:editor` 48 passed.
+
+
+## Phase 2: Alt+← / Alt+→ move side-by-side photos
+
+**Goal:** With a photo selected in a side-by-side row, Alt+← and Alt+→ move it the way the buttons say.
+
+**Files:**
+- `Sinwy.WebFrontend/src/modules/org-dashboard/components/page-editor/use-block-actions.ts`: `useEditorHotkeys` (~line 371) and its doc comment (~line 367); read the axis with `moveLabels` (`block-actions.ts` ~line 436) from the current content, selector and `getPuck().appState.ui.viewports.current.width`, inside `blockActions` or the hotkey handler.
+- `Sinwy.WebFrontend/e2e/editor.e2e.ts`: the `move buttons` describe (~line 1177, seed `moves`), which already builds a side-by-side row and a Heading in a Section.
+- `.agents/skills/e2e-test/references/app-map.md` line 32.
+
+**Steps:**
+- Match Alt+← / Alt+→ before the generic `altKey` bail-out, and handle them only when the selection's axis is horizontal (Default 6); otherwise leave `handled` false.
+- Alt+↑ / Alt+↓ stay as they are for every block.
+- Check in Chromium that the handled Alt+← doesn't also go Back, both with focus on the host page and inside the canvas iframe. If `preventDefault` doesn't stop it, don't ship the keys: stop and ask the product owner.
+
+**Tests that matter:**
+- E2E: Alt+→ on photo 1 of a side-by-side row moves it to second in the saved content and the page stays in the editor (URL unchanged). Alt+← on a Heading in a Section does nothing to the content.
+
+**Done when:**
+- The keys move side-by-side photos, nothing else changes, and the browser doesn't navigate.
+- `bun run verify` and `bun run test:editor` pass.
+
+**Verify:** Same seed as Phase 1. Select photo 1 at Desktop, press Alt+→: it's second on the canvas and still selected; press Alt+←: back first. URL unchanged. Switch to Phone (row stacked): Alt+→ does nothing, Alt+↓ moves it. Select a Heading in the Section, Alt+← does nothing. Save and check `page_content`. Nothing simulated except login.
+
+### Log (2026-12-13, `feat(web): move a side-by-side photo with Alt+← and Alt+→`)
+- Shipped: `blockActions().moveAxis()` reads `moveLabels`' axis for the selection at the current viewport width; `useEditorHotkeys` matches Alt+←/→ before the generic `altKey` bail-out and moves (and prevents the default) only when the axis is horizontal. Doc comment and the e2e-test app map list the keys. E2E test "Alt+← and Alt+→ move a photo along its side-by-side row and leave other blocks and the page alone" in the `move buttons` describe; the row it and the Phase 1 test share is `photoRow()`.
+- Differs from plan: no unit test for `moveAxis` (it only reads `moveLabels`, which Phase 1 tests at every width). The "doesn't also go Back" check couldn't be done with Playwright: its synthesised keys never trigger Chromium's Back even unprevented and headed. It was done with real X key events instead: headed system Chromium under `xvfb-run` with `xdotool key alt+Left/alt+Right` (`nix-shell -p xvfb-run xdotool`). Handled Alt+←/→ moved the photo and kept the URL with focus in the canvas and on the host page, including Alt+← on the first photo; an unhandled Alt+← on a Heading went Back, as Default 6 wants. The e2e test's URL check therefore only guards against the app navigating.
+- Checked in the running app: the whole Verify brief passed in a subagent run (Desktop Alt+→/← with focus in the canvas and on the host page, selection kept; Phone with the row Stacked: Alt+←/→ do nothing, Alt+↓/↑ move; Headings in the Section and in a column ignore Alt+←/→; saved `page_content` order checked). The brief said the row was saved Stacked; Phase 1's Verify had left it Side by side, so the agent switched it in the panel and back. No console, web or server errors. `bun run verify` exit 0; `bun run test:editor` 49 passed.
