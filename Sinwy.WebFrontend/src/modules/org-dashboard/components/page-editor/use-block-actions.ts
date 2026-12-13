@@ -5,6 +5,7 @@ import { toast } from "#/shared/components/ui/toast";
 import {
 	cloneBlock,
 	findBlock,
+	moveLabels,
 	moveTarget,
 	newBlockId,
 	parentSelector,
@@ -163,6 +164,18 @@ export function blockActions(getPuck: () => PuckApi) {
 				destinationIndex: target,
 				destinationZone: current.at.zone,
 			});
+		},
+		/** The direction the move buttons show for the selected block, `null` with nothing selected. */
+		moveAxis: () => {
+			const current = selected();
+			if (!current) return null;
+			const { appState } = current.puck;
+			const width = appState.ui.viewports.current.width;
+			return moveLabels(
+				appState.data.content as BlockNode[],
+				current.at,
+				typeof width === "number" ? width : Number.POSITIVE_INFINITY,
+			).axis;
 		},
 		remove: () => {
 			const current = selected();
@@ -364,9 +377,9 @@ const historyKey = (event: KeyboardEvent) => {
 };
 
 /**
- * Delete, Backspace, ↑ ↓, Alt+↑ ↓ and Esc on the selected block, on the host page and inside the canvas. Undo and
- * redo are Puck's own, except right after an edit, when they wait for it to be recorded. Delete is taken over from
- * Puck, whose `remove` leaves the next block selected.
+ * Delete, Backspace, ↑ ↓, Alt+↑ ↓, Alt+← → (only where the move buttons say left and right) and Esc on the selected
+ * block, on the host page and inside the canvas. Undo and redo are Puck's own, except right after an edit, when they
+ * wait for it to be recorded. Delete is taken over from Puck, whose `remove` leaves the next block selected.
  */
 export function useEditorHotkeys() {
 	const actions = useBlockActions();
@@ -386,7 +399,13 @@ export function useEditorHotkeys() {
 		if (event.key.startsWith("Arrow") && arrowsTaken) handled = false;
 		else if (event.altKey && event.key === "ArrowUp") actions.move(-1);
 		else if (event.altKey && event.key === "ArrowDown") actions.move(1);
-		else if (event.altKey || event.shiftKey) handled = false;
+		else if (
+			event.altKey &&
+			(event.key === "ArrowLeft" || event.key === "ArrowRight")
+		) {
+			handled = actions.moveAxis() === "horizontal";
+			if (handled) actions.move(event.key === "ArrowLeft" ? -1 : 1);
+		} else if (event.altKey || event.shiftKey) handled = false;
 		else if (event.key === "Delete" || event.key === "Backspace") {
 			handled = actions.hasSelection();
 			actions.remove();

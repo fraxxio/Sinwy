@@ -2,6 +2,8 @@ import { ActionBar, type Overrides } from "@puckeditor/core";
 import type { BlockNode } from "@sinwy/shared";
 import {
 	ArrowDownIcon,
+	ArrowLeftIcon,
+	ArrowRightIcon,
 	ArrowUpIcon,
 	CopyPlusIcon,
 	CornerLeftUpIcon,
@@ -22,6 +24,7 @@ import {
 	blockTitle,
 	breadcrumb,
 	canvasLabel,
+	moveLabels,
 	ROOT_ZONE,
 } from "./block-actions";
 import { usePuck } from "./editor-config";
@@ -48,6 +51,9 @@ const subscribeToZoom = (listener: () => void) => {
 const useCanvasZoom = () =>
 	useSyncExternalStore(subscribeToZoom, () => canvasZoom);
 
+/** A move button's scoped label can be longer than half the panel, so it wraps rather than spill. */
+const WRAPS = "h-auto min-h-8 whitespace-normal py-1";
+
 export function BlockToolbar() {
 	const actions = useBlockActions();
 	const label = usePuck((s) =>
@@ -70,7 +76,19 @@ export function BlockToolbar() {
 		const zone = s.appState.ui.itemSelector?.zone;
 		return !!zone && zone !== ROOT_ZONE;
 	});
+	const content = usePuck((s) => s.appState.data.content);
+	const selector = usePuck((s) => s.appState.ui.itemSelector);
+	const width = usePuck((s) => s.appState.ui.viewports.current.width);
 	if (label === null) return null;
+
+	const move = moveLabels(
+		content as BlockNode[],
+		{ zone: selector?.zone ?? ROOT_ZONE, index: selector?.index ?? 0 },
+		typeof width === "number" ? width : Number.POSITIVE_INFINITY,
+	);
+	const horizontal = move.axis === "horizontal";
+	const BackIcon = horizontal ? ArrowLeftIcon : ArrowUpIcon;
+	const ForwardIcon = horizontal ? ArrowRightIcon : ArrowDownIcon;
 
 	return (
 		<div className="grid gap-3 border-(--line-soft) border-b p-4">
@@ -94,20 +112,22 @@ export function BlockToolbar() {
 				<Button
 					variant="outline"
 					size="sm"
+					className={WRAPS}
 					disabled={first}
 					onClick={() => actions.move(-1)}
 				>
-					<ArrowUpIcon aria-hidden />
-					Move up
+					<BackIcon aria-hidden />
+					{move.back}
 				</Button>
 				<Button
 					variant="outline"
 					size="sm"
+					className={WRAPS}
 					disabled={last}
 					onClick={() => actions.move(1)}
 				>
-					<ArrowDownIcon aria-hidden />
-					Move down
+					<ForwardIcon aria-hidden />
+					{move.forward}
 				</Button>
 				<Button variant="outline" size="sm" onClick={actions.duplicate}>
 					<CopyPlusIcon aria-hidden />
