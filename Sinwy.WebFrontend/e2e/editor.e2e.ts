@@ -2076,7 +2076,7 @@ test.describe("photos", () => {
 			).toBeVisible();
 		});
 
-		test("the Photos panel lists each photo as empty or set, Add selects that photo and opens the file picker for it, and the list follows uploads and deletes", async ({
+		test("a photo's panel keeps the row's list with that photo marked, so both photos of a new Photos block are added from the list while the first still uploads", async ({
 			page,
 			pages,
 			editor,
@@ -2096,6 +2096,16 @@ test.describe("photos", () => {
 			const canvasPhoto = editor.canvas.locator(
 				'[data-puck-component^="Image-"] img',
 			);
+			const addFrom = async (name: string, file: string) => {
+				const chooser = page.waitForEvent("filechooser");
+				await list.getByRole("button", { name }).click();
+				await expect(editor.selected).toHaveText("Photo");
+				await (await chooser).setFiles({
+					name: file,
+					mimeType: "image/jpeg",
+					buffer: await jpeg(page, 1600, 900),
+				});
+			};
 
 			await editor.block("salon-title").click();
 			await editor.drawer
@@ -2109,40 +2119,59 @@ test.describe("photos", () => {
 				),
 			).toBeVisible();
 			await expect(rows).toHaveText([/^Photo 1\s*Empty/, /^Photo 2\s*Empty/]);
+			await expect(list.locator('[aria-current="true"]')).toHaveCount(0);
 
-			const chooser = page.waitForEvent("filechooser");
-			await list.getByRole("button", { name: "Add Photo 2" }).click();
-			await expect(editor.selected).toHaveText("Photo");
-			await (await chooser).setFiles({
-				name: "salon.jpg",
-				mimeType: "image/jpeg",
-				buffer: await jpeg(page, 1200, 900),
-			});
-			await expect(canvasPhoto).toHaveAttribute("src", stored);
-			await expect(canvasPhoto).toHaveCount(1);
-
-			await editor.button("Select parent block").click();
-			await expect(editor.selected).toHaveText("Photos");
-			await expect(rows).toHaveText([/^Photo 1\s*Empty/, /^Photo 2\s*Change/]);
-			await expect(rows.nth(1).locator("img")).toHaveAttribute("src", stored);
+			const release = await holdUploads(page);
+			await addFrom("Add Photo 1", "a.jpg");
 			await expect(
-				list.getByRole("button", { name: "Change Photo 2" }),
+				list.getByText(
+					"Click a photo on the page, or pick one below, to add or change it.",
+				),
 			).toBeVisible();
-
-			const unused = page.waitForEvent("filechooser");
-			await list.getByRole("button", { name: "Add Photo 1" }).click();
-			await unused;
-			await expect(editor.selected).toHaveText("Photo");
-			await editor.canvas
-				.getByRole("button", { name: "Delete", exact: true })
-				.click();
+			await expect(rows).toHaveText([
+				/^Photo 1\s*Uploading…\s*Editing$/,
+				/^Photo 2\s*Empty\s*Add$/,
+			]);
+			await expect(rows.nth(0)).toHaveAttribute("aria-current", "true");
 			await expect(
-				editor.canvas.getByText("Add a photo", { exact: true }),
+				list.getByRole("button", { name: "Add Photo 1" }),
 			).toHaveCount(0);
-			await canvasPhoto.click();
-			await page.keyboard.press("Escape");
-			await expect(editor.selected).toHaveText("Photos");
-			await expect(rows).toHaveText([/^Photo 1\s*Change/]);
+
+			await addFrom("Add Photo 2", "b.jpg");
+			await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");
+			await expect(rows.nth(0)).not.toHaveAttribute("aria-current");
+			await expect(rows).toHaveText([
+				/^Photo 1\s*Uploading…\s*Change$/,
+				/^Photo 2\s*Uploading…\s*Editing$/,
+			]);
+			release();
+
+			await expect(rows).toHaveText([
+				/^Photo 1\s*Change$/,
+				/^Photo 2\s*Editing$/,
+			]);
+			for (const row of [0, 1])
+				await expect(rows.nth(row).locator("img")).toHaveAttribute(
+					"src",
+					stored,
+				);
+			await expect(canvasPhoto).toHaveCount(2);
+			for (const photo of [0, 1])
+				await expect(canvasPhoto.nth(photo)).toHaveAttribute("src", stored);
+			await expect(editor.selected).toHaveText("Photo");
+
+			await editor.save();
+			const [salon] = await pages.saved(pageId);
+			const [, photos] = (salon?.props["items"] ?? []) as Block[];
+			const saved = (photos?.props["items"] ?? []) as Block[];
+			expect(saved.map((photo) => photo.props["src"])).toEqual([
+				expect.stringMatching(stored),
+				expect.stringMatching(stored),
+			]);
+			expect(saved.map((photo) => photo.props["aspect"])).toEqual([
+				"wide",
+				"wide",
+			]);
 		});
 
 		const photosPage = (count: number) => [
@@ -2242,62 +2271,117 @@ test.describe("photos", () => {
 			]);
 		});
 
-		test("Remove Photo N deletes it with the toast's Undo, keeps Photos selected and focus in the list, never removes the last photo, and Add stops at 8", async ({
-			page,
-			pages,
-			editor,
-		}) => {
-			const pageId = await pages.create(photosPage(3));
-			await editor.open(pageId);
-			const list = photoList(editor);
-			const rows = list.getByRole("listitem");
-			const removeButtons = list.getByRole("button", { name: /^Remove Photo/ });
-			const ids = async () =>
-				(await savedPhotos(pages, pageId)).map((photo) => photo.props.id);
+		test.describe("removing", () => {
+			test.use({ seed: "photoRemoves" });
 
-			await selectPhotos(editor);
-			await list.getByRole("button", { name: "Remove Photo 1" }).click();
-			await expect(editor.deleteToast).toContainText("Deleted Photo 1");
-			await expect(editor.selected).toHaveText("Photos");
-			await expect(rows).toHaveText([/^Photo 1\s*Change/, /^Photo 2\s*Change/]);
-			await expect(
-				list.getByRole("button", { name: "Remove Photo 1" }),
-			).toBeFocused();
-			await expect(editor.block("photo-1")).toHaveCount(0);
-			await expect.poll(ids).toEqual(["photo-2", "photo-3"]);
+			test("with a photo selected, removing another photo from the list keeps that photo selected, and removing the selected one selects Photos", async ({
+				pages,
+				editor,
+			}) => {
+				const pageId = await pages.create(photosPage(3));
+				await editor.open(pageId);
+				const list = photoList(editor);
+				const rows = list.getByRole("listitem");
+				const ids = async () =>
+					(await savedPhotos(pages, pageId)).map((photo) => photo.props.id);
 
-			await editor.deleteToast.getByRole("button", { name: "Undo" }).click();
-			await expect(rows).toHaveCount(3);
-			await expect(removeButtons).toHaveCount(3);
-			await expect.poll(ids).toEqual(["photo-1", "photo-2", "photo-3"]);
+				await editor.select("photo-2");
+				await expect(editor.selected).toHaveText("Photo");
+				await expect(rows).toHaveText([
+					/^Photo 1\s*Change/,
+					/^Photo 2\s*Editing/,
+					/^Photo 3\s*Change/,
+				]);
 
-			await list.getByRole("button", { name: "Remove Photo 3" }).click();
-			await expect(
-				list.getByRole("button", { name: "Remove Photo 2" }),
-			).toBeFocused();
-			await list.getByRole("button", { name: "Remove Photo 2" }).click();
-			await expect(
-				list.getByRole("button", { name: "Change Photo 1" }),
-			).toBeFocused();
-			await expect(editor.selected).toHaveText("Photos");
-			await expect(rows).toHaveText([/^Photo 1\s*Change/]);
-			await expect(removeButtons).toHaveCount(0);
-			await expect.poll(ids).toEqual(["photo-1"]);
+				await list.getByRole("button", { name: "Remove Photo 1" }).click();
+				await expect(editor.deleteToast).toContainText("Deleted Photo 1");
+				await expect.poll(ids).toEqual(["photo-2", "photo-3"]);
+				await expect(editor.selected).toHaveText("Photo");
+				await expect(rows).toHaveText([
+					/^Photo 1\s*Editing/,
+					/^Photo 2\s*Change/,
+				]);
+				await expect(rows.nth(0)).toHaveAttribute("aria-current", "true");
+				await expect(
+					list.getByRole("button", { name: "Remove Photo 1" }),
+				).toBeFocused();
 
-			const fullId = await pages.create(photosPage(7), "Gallery");
-			await editor.open(fullId);
-			await selectPhotos(editor);
-			const chooser = page.waitForEvent("filechooser");
-			await list.getByRole("button", { name: "Add another photo" }).click();
-			await chooser;
-			await editor.button("Select parent block").click();
-			await expect(rows).toHaveCount(8);
-			await expect(
-				list.getByRole("button", { name: "Add another photo" }),
-			).toHaveCount(0);
-			await expect(
-				list.getByText("A Photos block holds up to 8 photos."),
-			).toBeVisible();
+				await list.getByRole("button", { name: "Remove Photo 1" }).click();
+				await expect.poll(ids).toEqual(["photo-3"]);
+				await expect(editor.selected).toHaveText("Photos");
+				await expect(rows).toHaveText([/^Photo 1\s*Change/]);
+				await expect(
+					list.getByRole("button", { name: "Change Photo 1" }),
+				).toBeFocused();
+
+				await editor.deleteToast.getByRole("button", { name: "Undo" }).click();
+				await expect(rows).toHaveCount(2);
+				await expect.poll(ids).toEqual(["photo-2", "photo-3"]);
+				await expect(editor.block("photo-2")).toBeVisible();
+			});
+
+			test("Remove Photo N deletes it with the toast's Undo, keeps Photos selected and focus in the list, never removes the last photo, and Add stops at 8", async ({
+				page,
+				pages,
+				editor,
+			}) => {
+				const pageId = await pages.create(photosPage(3));
+				await editor.open(pageId);
+				const list = photoList(editor);
+				const rows = list.getByRole("listitem");
+				const removeButtons = list.getByRole("button", {
+					name: /^Remove Photo/,
+				});
+				const ids = async () =>
+					(await savedPhotos(pages, pageId)).map((photo) => photo.props.id);
+
+				await selectPhotos(editor);
+				await list.getByRole("button", { name: "Remove Photo 1" }).click();
+				await expect(editor.deleteToast).toContainText("Deleted Photo 1");
+				await expect(editor.selected).toHaveText("Photos");
+				await expect(rows).toHaveText([
+					/^Photo 1\s*Change/,
+					/^Photo 2\s*Change/,
+				]);
+				await expect(
+					list.getByRole("button", { name: "Remove Photo 1" }),
+				).toBeFocused();
+				await expect(editor.block("photo-1")).toHaveCount(0);
+				await expect.poll(ids).toEqual(["photo-2", "photo-3"]);
+
+				await editor.deleteToast.getByRole("button", { name: "Undo" }).click();
+				await expect(rows).toHaveCount(3);
+				await expect(removeButtons).toHaveCount(3);
+				await expect.poll(ids).toEqual(["photo-1", "photo-2", "photo-3"]);
+
+				await list.getByRole("button", { name: "Remove Photo 3" }).click();
+				await expect(
+					list.getByRole("button", { name: "Remove Photo 2" }),
+				).toBeFocused();
+				await list.getByRole("button", { name: "Remove Photo 2" }).click();
+				await expect(
+					list.getByRole("button", { name: "Change Photo 1" }),
+				).toBeFocused();
+				await expect(editor.selected).toHaveText("Photos");
+				await expect(rows).toHaveText([/^Photo 1\s*Change/]);
+				await expect(removeButtons).toHaveCount(0);
+				await expect.poll(ids).toEqual(["photo-1"]);
+
+				const fullId = await pages.create(photosPage(7), "Gallery");
+				await editor.open(fullId);
+				await selectPhotos(editor);
+				const chooser = page.waitForEvent("filechooser");
+				await list.getByRole("button", { name: "Add another photo" }).click();
+				await chooser;
+				await editor.button("Select parent block").click();
+				await expect(rows).toHaveCount(8);
+				await expect(
+					list.getByRole("button", { name: "Add another photo" }),
+				).toHaveCount(0);
+				await expect(
+					list.getByText("A Photos block holds up to 8 photos."),
+				).toBeVisible();
+			});
 		});
 	});
 });

@@ -77,6 +77,7 @@ export default async function globalSetup() {
 		thirdPro,
 		photos,
 		photoSlots,
+		photoRemoves,
 		photoCrops,
 		links,
 		deleting,
@@ -102,6 +103,7 @@ export default async function globalSetup() {
 		seedOrg("pro-org"),
 		seedOrg("pro-org"),
 		seedOrg("pro-org"),
+		seedOrg("pro-org"),
 		seedOrg("subscribed-org"),
 	]);
 	const stack: Stack = {
@@ -110,6 +112,7 @@ export default async function globalSetup() {
 		thirdPro,
 		photos,
 		photoSlots,
+		photoRemoves,
 		photoCrops,
 		links,
 		deleting,

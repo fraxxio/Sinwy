@@ -225,12 +225,13 @@ export function blockActions(getPuck: () => PuckApi) {
 			scrollToBlock(id);
 			return id;
 		},
-		/** Deletes a photo from its Photos block, unless it's the last one there. */
+		/** Deletes a photo from its Photos block, unless it's the last one there; a selected photo hands the selection to its row. */
 		removePhoto: (id: string) => {
-			const { appState, dispatch } = getPuck();
+			const { appState, dispatch, selectedItem } = getPuck();
 			const content = appState.data.content as BlockNode[];
 			const at = selectorFor(content, id);
 			if (!at || (zoneContent(content, at.zone)?.length ?? 0) < 2) return;
+			if (selectedItem?.props.id === id) select(parentSelector(content, at));
 			dispatch({ type: "remove", zone: at.zone, index: at.index });
 		},
 		selectParent: () => {

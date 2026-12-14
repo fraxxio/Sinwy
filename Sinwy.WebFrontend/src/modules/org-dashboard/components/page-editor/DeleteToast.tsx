@@ -4,7 +4,8 @@ import { type RefObject, useEffect, useEffectEvent, useRef } from "react";
 import { toast } from "#/shared/components/ui/toast";
 import {
 	deletedNotice,
-	removeKeepsSelection,
+	type Selector,
+	selectionAfterRemove,
 	zoneContent,
 } from "./block-actions";
 import { noteDelete, splitDeleteEntry } from "./delete-history";
@@ -16,7 +17,7 @@ type Deleted = {
 	content: readonly BlockNode[];
 	/** The page straight after the delete. */
 	after: Data;
-	keepSelection: boolean;
+	selection: Selector | null;
 };
 
 const listeners = new Set<(deleted: Deleted) => void>();
@@ -28,13 +29,13 @@ export const reportDelete: OnAction = (action, appState, prevAppState) => {
 	const block = zoneContent(content, action.zone)?.[action.index];
 	if (!block) return;
 	noteDelete(prevAppState, appState.data);
-	const keepSelection = removeKeepsSelection(
+	const selection = selectionAfterRemove(
 		content,
 		prevAppState.ui.itemSelector,
 		action,
 	);
 	for (const listener of listeners)
-		listener({ block, content, after: appState.data, keepSelection });
+		listener({ block, content, after: appState.data, selection });
 };
 
 const TOAST_MS = 10_000;
@@ -58,7 +59,7 @@ export function DeleteToast() {
 	const shown = useRef<Shown | null>(null);
 
 	const onDelete = useEffectEvent(
-		({ block, content, after, keepSelection }: Deleted) => {
+		({ block, content, after, selection }: Deleted) => {
 			closeShown(shown);
 			const id = toast.add({
 				...deletedNotice(content, block),
@@ -72,12 +73,12 @@ export function DeleteToast() {
 				},
 			});
 			shown.current = { id, after };
-			if (keepSelection) return;
-			// Puck's own remove leaves the next block selected; this runs outside its dispatch
+			// Puck's own remove leaves the selector on whatever now sits there; this runs outside its dispatch
 			queueMicrotask(() => {
 				const { appState, dispatch } = getPuck();
-				if (appState.ui.itemSelector)
-					dispatch({ type: "setUi", ui: { itemSelector: null } });
+				const now = appState.ui.itemSelector;
+				if (now?.zone !== selection?.zone || now?.index !== selection?.index)
+					dispatch({ type: "setUi", ui: { itemSelector: selection } });
 			});
 		},
 	);

@@ -74,25 +74,44 @@ export function zoneContent(
 }
 
 /**
- * Whether the selection still points at the same block after the block at `removed` goes: only when it was inside the
- * selected block. Puck's remove leaves the selector as it was, so otherwise it lands on another block or on none.
+ * Where the selection belongs after the block at `removed` goes, or `null` to clear it. It stays when the removed block
+ * was inside the selected one, and follows a photo whose sibling in the same Photos row went. Puck's remove leaves the
+ * selector as it was, so otherwise it would land on another block or on none.
  */
-export function removeKeepsSelection(
+export function selectionAfterRemove(
 	content: readonly BlockNode[],
 	selected: { zone?: string; index: number } | null,
 	removed: Selector,
 	blocks: Blocks = BLOCKS,
-): boolean {
+): Selector | null {
 	const owner =
 		selected?.zone &&
 		zoneContent(content, selected.zone, blocks)?.[selected.index];
 	const gone = zoneContent(content, removed.zone, blocks)?.[removed.index];
-	return (
-		!!owner &&
-		!!gone &&
-		owner.props.id !== gone.props.id &&
-		!!findBlock([owner], gone.props.id, blocks)
-	);
+	if (!selected?.zone || !owner || !gone || owner.props.id === gone.props.id)
+		return null;
+	const at = { zone: selected.zone, index: selected.index };
+	if (findBlock([owner], gone.props.id, blocks)) return at;
+	const row = findBlock(content, splitZone(removed.zone).parentId, blocks);
+	if (at.zone !== removed.zone || row?.type !== "Photos") return null;
+	return at.index > removed.index ? { ...at, index: at.index - 1 } : at;
+}
+
+/** The Photos block whose photos the panel lists: the selected one, or the row of a selected photo, which is `current`. */
+export function listedPhotos(
+	content: readonly BlockNode[],
+	selected: { zone?: string; index: number } | null,
+	blocks: Blocks = BLOCKS,
+): { photos: BlockNode; current: string | null } | null {
+	const block =
+		selected?.zone &&
+		zoneContent(content, selected.zone, blocks)?.[selected.index];
+	if (!selected?.zone || !block) return null;
+	if (block.type === "Photos") return { photos: block, current: null };
+	const row = findBlock(content, splitZone(selected.zone).parentId, blocks);
+	return row?.type === "Photos"
+		? { photos: row, current: block.props.id }
+		: null;
 }
 
 /** Whether a zone's `allow` list lets a block type in, as the server checks it on save. */

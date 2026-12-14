@@ -16,6 +16,7 @@ import {
 	deletedNotice,
 	drawerGroups,
 	labelWithin,
+	listedPhotos,
 	moveLabels,
 	moveTarget,
 	parentSelector,
@@ -23,8 +24,8 @@ import {
 	ROOT_ZONE,
 	readingOrder,
 	refusedDropNotice,
-	removeKeepsSelection,
 	type Selector,
+	selectionAfterRemove,
 	stepInReadingOrder,
 	zoneContent,
 } from "../components/page-editor/block-actions";
@@ -414,17 +415,68 @@ describe("panel photos", () => {
 		expect(one.dispatched).toEqual([]);
 	});
 
-	it("keeps the selection only when the removed block was inside it", () => {
-		const content = page([image("a"), image("b")]);
-		const photo = { zone: "photos-1:items", index: 0 };
-		const keeps = (selected: Selector | null, removed: Selector) =>
-			removeKeepsSelection(content, selected, removed);
-		expect(keeps(photosAt, photo)).toBe(true);
-		expect(keeps({ zone: ROOT_ZONE, index: 0 }, photo)).toBe(true);
-		expect(keeps(photosAt, photosAt)).toBe(false);
-		expect(keeps(photosAt, { zone: "section-1:items", index: 0 })).toBe(false);
-		expect(keeps(photo, { zone: "photos-1:items", index: 1 })).toBe(false);
-		expect(keeps(null, photo)).toBe(false);
+	it("selects the row before removing the selected photo, and only that one", () => {
+		const b = { zone: "photos-1:items", index: 1 };
+		const selectedB = fakePuck(page([image("a"), image("b")]), b);
+		selectedB.actions.removePhoto("b");
+		expect(selectedB.dispatched).toEqual([
+			{ type: "setUi", ui: { itemSelector: photosAt } },
+			{ type: "remove", zone: b.zone, index: b.index },
+		]);
+		const otherB = fakePuck(page([image("a"), image("b")]), b);
+		otherB.actions.removePhoto("a");
+		expect(otherB.dispatched).toEqual([
+			{ type: "remove", zone: b.zone, index: 0 },
+		]);
+	});
+
+	it("lists the selected Photos block, or the row of a selected photo with that photo current", () => {
+		const content = [
+			...page([image("a"), image("b")]),
+			block("Section", "section-2", { items: [image("single")] }),
+		];
+		const photos = zoneContent(content, photosAt.zone)?.[
+			photosAt.index
+		] as BlockNode;
+		const listed = (selected: Selector | null) =>
+			listedPhotos(content, selected);
+		expect(listed(photosAt)).toEqual({ photos, current: null });
+		expect(listed({ zone: "photos-1:items", index: 1 })).toEqual({
+			photos,
+			current: "b",
+		});
+		expect(listed({ zone: "section-2:items", index: 0 })).toBeNull();
+		expect(listed({ zone: "section-1:items", index: 0 })).toBeNull();
+		expect(listed({ zone: ROOT_ZONE, index: 0 })).toBeNull();
+		expect(listed(null)).toBeNull();
+	});
+
+	it("keeps the selection when the removed block was inside it, and follows a photo whose sibling went", () => {
+		const content = [
+			...page([image("a"), image("b"), image("c")]),
+			block("Section", "section-2", { items: [] }),
+		];
+		const photo = (index: number) => ({ zone: "photos-1:items", index });
+		const after = (selected: Selector | null, removed: Selector) =>
+			selectionAfterRemove(content, selected, removed);
+		expect(after(photo(1), photo(0))).toEqual(photo(0));
+		expect(after(photo(0), photo(2))).toEqual(photo(0));
+		expect(after(photo(1), photo(1))).toBeNull();
+		expect(after(photosAt, photo(0))).toEqual(photosAt);
+		expect(after({ zone: ROOT_ZONE, index: 0 }, photo(0))).toEqual({
+			zone: ROOT_ZONE,
+			index: 0,
+		});
+		expect(after(photosAt, photosAt)).toBeNull();
+		expect(after(photo(1), photosAt)).toBeNull();
+		expect(after(photosAt, { zone: "section-1:items", index: 0 })).toBeNull();
+		expect(
+			after({ zone: ROOT_ZONE, index: 1 }, { zone: ROOT_ZONE, index: 0 }),
+		).toBeNull();
+		expect(
+			after({ zone: ROOT_ZONE, index: 0 }, { zone: ROOT_ZONE, index: 0 }),
+		).toBeNull();
+		expect(after(null, photo(0))).toBeNull();
 	});
 });
 
