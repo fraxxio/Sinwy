@@ -1,19 +1,29 @@
 import type { BlockNode } from "@sinwy/shared";
 import { PlusIcon, Trash2Icon } from "lucide-react";
-import { use, useEffect, useRef } from "react";
+import { use, useEffect, useRef, useSyncExternalStore } from "react";
 import { Button } from "#/shared/components/ui/button";
+import { listedPhotos } from "./block-actions";
 import { usePuck } from "./editor-config";
 import { EditorUploadsContext, useWriteImage } from "./image-field";
 import { PANEL_PHOTO_LIMIT, photoSlots } from "./images";
+import { isBusy, type UploadView } from "./uploads";
 import { useBlockActions } from "./use-block-actions";
 
+const noUploads = () => () => {};
+
+const uploadNote = (view: UploadView | null | undefined) => {
+	if (isBusy(view)) return "Uploading…";
+	return view?.status === "failed" ? "Upload failed" : "";
+};
+
 /**
- * With a Photos block selected: how to fill its photos, a row per photo that selects or removes it, and a button
- * that adds one. Adding opens the file picker; its input stays mounted once the selection moves to that photo, so
- * the upload lands there.
+ * With a Photos block or one of its photos selected: how to fill its photos, a row per photo that selects or removes
+ * it, and a button that adds one. Adding opens the file picker; its input stays mounted once the selection moves to
+ * that photo, so the upload lands there.
  */
 export function PhotoSlots() {
-	const selected = usePuck((s) => s.selectedItem);
+	const content = usePuck((s) => s.appState.data.content as BlockNode[]);
+	const selector = usePuck((s) => s.appState.ui.itemSelector);
 	const actions = useBlockActions();
 	const uploads = use(EditorUploadsContext);
 	const write = useWriteImage();
@@ -36,17 +46,29 @@ export function PhotoSlots() {
 		fileInput.current?.click();
 	};
 
-	const photos = selected?.type === "Photos" ? (selected as BlockNode) : null;
+	const listed = listedPhotos(content, selector);
+	const photos = listed?.photos;
 	const slots = photos && photoSlots(photos);
 	const count = slots?.length ?? 0;
+	// One string for the whole list, so a row's upload state rerenders only when some row's state changes
+	const notes = useSyncExternalStore(uploads?.subscribe ?? noUploads, () =>
+		(slots ?? [])
+			.map((slot) => uploadNote(uploads?.view(`${slot.id}:src`)))
+			.join("\n"),
+	).split("\n");
 
-	// The Remove button leaves with its row, so focus moves to the row now in its place
+	// The Remove button leaves with its row, so focus moves to the row now in its place, or past a row with no button
 	useEffect(() => {
 		const index = refocusRow.current;
 		refocusRow.current = null;
 		if (index === null || !count) return;
 		const row = list.current?.children[Math.min(index, count - 1)];
-		row?.querySelector<HTMLButtonElement>("button:last-of-type")?.focus();
+		const button =
+			row?.querySelector<HTMLButtonElement>("button:last-of-type") ??
+			list.current?.parentElement?.querySelector<HTMLButtonElement>(
+				":scope > button",
+			);
+		button?.focus();
 	}, [count]);
 
 	return (
@@ -74,34 +96,43 @@ export function PhotoSlots() {
 					<ul ref={list} className="grid gap-2">
 						{slots.map((slot, index) => {
 							const name = `Photo ${slot.number}`;
-							const action = slot.src ? "Change" : "Add";
+							const note = notes[index] || (slot.src ? "" : "Empty");
+							const busy = note === "Uploading…";
+							const action = slot.src || busy ? "Change" : "Add";
+							const current = slot.id === listed?.current;
 							return (
 								<li
 									key={slot.id}
+									aria-current={current || undefined}
 									className="flex h-10 items-center gap-3 text-sm"
 								>
 									<span className="w-16 shrink-0 font-medium">{name}</span>
-									{slot.src ? (
+									{slot.src && (
 										<img
 											src={slot.src}
 											alt=""
 											className="size-10 rounded-md border border-(--line-soft) object-cover"
 										/>
-									) : (
-										<span className="text-muted-foreground">Empty</span>
 									)}
-									<Button
-										variant="outline"
-										size="xs"
-										className="ml-auto"
-										aria-label={`${action} ${name}`}
-										onClick={() => {
-											if (!slot.src) pick(slot.id);
-											actions.show(slot.id);
-										}}
-									>
-										{action}
-									</Button>
+									{note && (
+										<span className="text-muted-foreground">{note}</span>
+									)}
+									{current ? (
+										<span className="ml-auto font-medium">Editing</span>
+									) : (
+										<Button
+											variant="outline"
+											size="xs"
+											className="ml-auto"
+											aria-label={`${action} ${name}`}
+											onClick={() => {
+												if (action === "Add") pick(slot.id);
+												actions.show(slot.id);
+											}}
+										>
+											{action}
+										</Button>
+									)}
 									{slots.length > 1 && (
 										<Button
 											variant="ghost"
