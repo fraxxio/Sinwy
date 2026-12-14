@@ -205,6 +205,9 @@ Rules: [bookings-mvp-plan.md](bookings-mvp-plan.md) Decisions; lifecycle in
     → /dashboard/<slug>/pages/<id>/edit
     ├─ empty page → ready-made blocks to Add (Hero, Section, Photos, …)
     ├─ Photos → a row of photo slots; each photo's panel: upload, description, Shape
+    │   ├─ "Photos in this block" list on the block's panel and on each photo's panel:
+    │   │   Add for an empty slot, Change for a filled one, Remove, "Add another photo";
+    │   │   on a photo's panel its own row says Editing
     │   ├─ upload → the row's Shape follows the photos (Original stays Original;
     │   │   else Wide while all are landscape, otherwise Square); a line under Shape says so
     │   ├─ hand-picked Shape → set on every photo in the row
