@@ -11,7 +11,7 @@ Run a phase with the `implementation-phase` skill. Finished phases and their log
 | 1 | Slot-aware stack | – | done | `feat(web, backend): let the web port, test database and psql service file come from env` |
 | 2 | Slot scripts | 1 | done | `feat(tooling, backend): add slot:up and slot:down so a worktree runs its own copy of the stack` |
 | 3 | Ticket skills and the unattended contract | 2 | done | `feat(tooling): add the ticket-questions and ticket-ship skills and the result contract for runner sessions` |
-| 4 | Runner core: GitHub and decisions | 3 | todo | |
+| 4 | Runner core: GitHub and decisions | 3 | done | `feat(tooling): add the agent runner's GitHub adapter and the ticket decision logic, with a dry run` |
 | 5 | Runner sessions, slots and loop | 4 | todo | |
 | 6 | Trial run on a test parent | 5 | todo | |
 | 7 | Review, docs and cleanup | 6 | todo | |
@@ -66,6 +66,11 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
   - A `$schema` key in the `--json-schema` value silently turns structured output off. `resultJsonSchema` strips it. See the phase 3 log.
   - The `ask` rule for `psql service=sinwy_rw` refuses headless (listed in `permission_denials`), so runner sessions can't write data with psql. Whether an `allow` in the worktree's `settings.local.json` overrides it is unchecked; ask the user before relying on it.
   - `rate_limit_event` carries `rate_limit_info` with `status`, `resetsAt` (epoch seconds), `rateLimitType` (`five_hour` seen) and `overageStatus`. Only `status: "allowed"` has been seen.
+- **Runner core (phase 4):**
+  - Each tick: `github.listTickets(parent)`, add `plan` from `readPlan(await findWorktree(n), n)`, then `decide({ tickets, leases, paused })`. Act on `start` (take the lease busy, set `stepLabel[step]` with `labelChange`, spawn) and `release` (`slot:down`, drop the lease). After a session, apply `transition(...)`: a `keep` leaves the lease idle for the next `decide`. See the phase 4 log.
+  - Before posting `transition.comment`, upload each screenshot with `uploadScreenshot` and apply `replaceScreenshots`. Ship's `pr` already has `Closes #N`; open it with `createPr` and the `human-review` label after pushing.
+  - The runner labels and `agent-assets` don't exist yet; call `ensureLabels()` at start. The GitHub write functions have only been tested with a fake `gh`.
+  - **`origin/master` has none of the runner's commits** (they're on `agent-runner`), so a worktree branched from it has no `ticket-questions` or `ticket-ship` skill and no contract. Ask the user to merge before the first real run, or how else to test.
 - **Runner sessions (phase 3):**
   - The contract is `scripts/agents/contract.md`, with `{{issue}}`, `{{owner}}` and `{{plan}}` replaced as plain text. The result schema and its JSON Schema are `resultSchema(step)` and `resultJsonSchema(step)` in `scripts/agents/result.ts`.
   - Agents leave the slot's servers and browser running; the contract promises the runner stops them after every step. They can't be trusted to stop them: in the manual run the agent lost the PIDs.
@@ -74,59 +79,11 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
   - The `.claude/skills/*` symlinks are committed, so worktrees get the skills.
   - `.claude/settings.local.json` is in the repo's `.gitignore`. Worktrees branched before phase 2's commit don't ignore it.
   - Slot 0's dev database is `bunapp` (from `.env`).
-- **GitHub, probed with `gh` (login `fraxxio`, repo `fraxxio/Sinwy`, public):**
-  - `issues/<n>/sub_issues` returns sub-issues in the parent's order, 30 per page by default; pass `per_page=100`. #73 has 28.
-  - `issues/<n>/dependencies/blocked_by` returns the blockers, and the issue JSON has `issue_dependencies_summary.blocked_by`.
-  - `issues/<n>/parent` returns a sub-issue's parent.
+- **GitHub (login `fraxxio`, repo `fraxxio/Sinwy`, public):** sub-issues and blockers are read by `listTickets`. #73 has 28 sub-issues, 8 open.
 - **Other shared services:**
   - Seeded users get a random `runId`, so Polar sandbox customers from different slots don't clash.
   - ngrok forwards only to 3001, and Google sign-in only allows `localhost:3000`. Agents in other slots log in with `dev:login-as` and simulate Polar webhooks.
   - Browsers don't separate `localhost` cookies by port. playwright-cli sessions have their own profiles, so this affects only the user's own browser.
-
----
-
-## Phase 4: Runner core: GitHub and decisions
-
-**Goal:** given a parent issue, the runner can read every ticket's state and decide the next action for each, with the decision logic tested without GitHub or Claude.
-
-**Files:** all new.
-- `scripts/agents/github.ts`, a `gh` adapter:
-  - list sub-issues (paginated), with labels and open blockers;
-  - list comments; add and remove labels; post a comment;
-  - ensure the labels exist;
-  - upload a screenshot to `agent-assets`, creating the orphan branch if it's missing;
-  - create a PR with a label.
-- `scripts/agents/decide.ts` (pure), `scripts/agents/plan.ts` (`remainingPhases(planMarkdown)`), and their tests.
-- Read: `scripts/agents/result.ts`. Transitions take a `StepResult` (`steps` names the four steps), and `screenshotRefs(comment)` lists the placeholders to replace. Screenshot paths are already limited to `.agent-screenshots/*.png`. The Status table format to parse is in `.agents/skills/implementation-plan/assets/plan-template.md` and at the top of this plan.
-
-**Steps:**
-- **Ticket states:**
-  - Skipped: closed, or labelled `agent:skip`, `agent:pr-open`, `agent:failed` or `agent:needs-human`.
-  - No agent label: waits for the questions slot. Blockers don't matter here.
-  - `agent:answered`: waits for a build slot and for its blockers to close.
-  - A running label (`asking`, `planning`, `building`, `shipping`) found at start: resume in the same kind of slot.
-- **Build step** comes from the worktree: no plan file means plan, `todo` phases left means phase, none left means ship.
-- **Priority:** tickets already building, then answered tickets, then the parent's order.
-- **Exit** when every open sub-issue is skipped, `pr-open` or `failed`, and nothing is running.
-- **Result → transition:**
-  - `done` moves to the next step.
-  - `needs_human` posts the comment, sets `agent:needs-human` and frees the slot.
-  - `failed` sets `agent:failed`, comments and frees the slot.
-  - A successful ship sets `agent:pr-open`.
-- Before posting a comment, replace each screenshot placeholder with its uploaded URL.
-
-**Tests that matter:**
-- A blocked ticket is never built, but its questions run.
-- `agent:skip` tickets are never touched.
-- The slot limits are never exceeded.
-- A restart resumes running labels.
-- `remainingPhases` reads the real plan Status table format.
-
-**Done when:**
-- The decision tests pass.
-- A dry run (`--dry-run`) against #73 prints a plausible action per ticket without writing anything.
-
-**Verify:** None.
 
 ---
 
@@ -135,12 +92,12 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 **Goal:** `bun run agents <parent>` runs the whole loop: worktrees, slot leases, one `claude -p` per step, GitHub writes, pause on usage limits, and resume after a restart.
 
 **Files:** all new except the ones named.
-- `scripts/agents/runner.ts`: the CLI and the loop.
+- Edit: `scripts/agents/runner.ts`. It has the CLI, `--dry-run` and `describe(decision)` for console lines; add the loop.
 - `scripts/agents/claude.ts`: spawn a session and parse its result.
-- `scripts/agents/worktrees.ts`.
-- Edit: root `package.json` (`agents` script) and `.gitignore` (`.agent-runs/`).
+- Edit: `scripts/agents/worktrees.ts`. It has `repoRoot`, `worktreesRoot`, `findWorktree(issue)` and `readPlan`; add create and remove.
+- Edit: `.gitignore` (`.agent-runs/`). The `agents` script is already in `package.json`.
 - Edit: `scripts/agents/slot.ts`, to export a stop of the slot's servers and browser that keeps the lease. `stopListeners` and the browser close inside `down` already do this.
-- Read: `scripts/agents/result.ts` (`resultSchema`, `resultJsonSchema`) and `scripts/agents/contract.md`.
+- Read: `scripts/agents/decide.ts` (`decide`, `transition`, `labelChange`, `stepLabel`, `replaceScreenshots`), `scripts/agents/github.ts` (`createGithub`), `scripts/agents/result.ts` (`resultSchema`, `resultJsonSchema`) and `scripts/agents/contract.md`.
 
 **Steps:**
 - **Session command:** `claude -p <prompt>` run in the worktree with:

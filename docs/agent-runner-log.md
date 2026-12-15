@@ -184,3 +184,72 @@ Polar webhooks are simulated.
     - Not rerun with the final contract text (runner-side server stop, no `.env` reads).
   - The run's one `rate_limit_event`: `rate_limit_info` has `status: "allowed"`, `resetsAt` (epoch seconds), `rateLimitType: "five_hour"`, `overageStatus` and `isUsingOverage`.
   - `bun run verify` exited 0: 1122 + 458 + 84 tests.
+
+## Phase 4: Runner core: GitHub and decisions
+
+**Goal:** given a parent issue, the runner can read every ticket's state and decide the next action for each, with the decision logic tested without GitHub or Claude.
+
+**Files:** all new.
+- `scripts/agents/github.ts`, a `gh` adapter:
+  - list sub-issues (paginated), with labels and open blockers;
+  - list comments; add and remove labels; post a comment;
+  - ensure the labels exist;
+  - upload a screenshot to `agent-assets`, creating the orphan branch if it's missing;
+  - create a PR with a label.
+- `scripts/agents/decide.ts` (pure), `scripts/agents/plan.ts` (`remainingPhases(planMarkdown)`), and their tests.
+- Read: `scripts/agents/result.ts`. Transitions take a `StepResult` (`steps` names the four steps), and `screenshotRefs(comment)` lists the placeholders to replace. Screenshot paths are already limited to `.agent-screenshots/*.png`. The Status table format to parse is in `.agents/skills/implementation-plan/assets/plan-template.md` and at the top of this plan.
+
+**Steps:**
+- **Ticket states:**
+  - Skipped: closed, or labelled `agent:skip`, `agent:pr-open`, `agent:failed` or `agent:needs-human`.
+  - No agent label: waits for the questions slot. Blockers don't matter here.
+  - `agent:answered`: waits for a build slot and for its blockers to close.
+  - A running label (`asking`, `planning`, `building`, `shipping`) found at start: resume in the same kind of slot.
+- **Build step** comes from the worktree: no plan file means plan, `todo` phases left means phase, none left means ship.
+- **Priority:** tickets already building, then answered tickets, then the parent's order.
+- **Exit** when every open sub-issue is skipped, `pr-open` or `failed`, and nothing is running.
+- **Result → transition:**
+  - `done` moves to the next step.
+  - `needs_human` posts the comment, sets `agent:needs-human` and frees the slot.
+  - `failed` sets `agent:failed`, comments and frees the slot.
+  - A successful ship sets `agent:pr-open`.
+- Before posting a comment, replace each screenshot placeholder with its uploaded URL.
+
+**Tests that matter:**
+- A blocked ticket is never built, but its questions run.
+- `agent:skip` tickets are never touched.
+- The slot limits are never exceeded.
+- A restart resumes running labels.
+- `remainingPhases` reads the real plan Status table format.
+
+**Done when:**
+- The decision tests pass.
+- A dry run (`--dry-run`) against #73 prints a plausible action per ticket without writing anything.
+
+**Verify:** None.
+
+### Log (2026-12-15, `feat(tooling): add the agent runner's GitHub adapter and the ticket decision logic, with a dry run`)
+- Shipped:
+  - `scripts/agents/plan.ts`: `planPath(issue)`, `remainingPhases(md)` (the Status table's `todo` rows; throws without a table) and `buildStep(md)`. An unreadable table gives `phase`, so the phase skill reads the plan and fails itself rather than the runner shipping an unbuilt ticket.
+  - `scripts/agents/decide.ts` (pure):
+    - `decide({ tickets, leases, paused })` returns one decision per ticket (`ignore`, `finished`, `wait`, `running`, `start` with slot, step and `resumed`, `release`) and `exit`.
+    - A `Lease` is `{ slot, issue, busy }`. After a build step ends `done`, the runner keeps the lease idle; the next `decide` starts the ticket's next step in the same slot. An idle lease is released when the ticket gets a stop label, is closed, gains an open blocker, or left the parent; an idle questions-slot lease is always released.
+    - `transition({ issue, step, result, logPath, planBefore, planAfter })` returns the outcome, the label to set, the comment (with screenshots), the PR and whether the slot is kept.
+    - `labelChange(current, target)`, `labelDefinitions`, `stepLabel`, `agentComment`, `replaceScreenshots`, `withCloses`.
+  - `scripts/agents/github.ts`: `createGithub(gh)` over an injectable `gh` runner, with `listTickets`, `listComments`, `changeLabels`, `postComment`, `ensureLabels`, `uploadScreenshot`, `createPr` and `currentUser`.
+  - `scripts/agents/worktrees.ts` (`findWorktree`, `readPlan`) and `scripts/agents/runner.ts` with only `--dry-run`, plus the `agents` script in `package.json`.
+  - 57 tests across `decide`, `plan` and `github`.
+- Differs from plan:
+  - `agent:needs-human` keeps the runner polling instead of counting as skipped for exit: the Decisions say it polls while tickets wait, and the phase's exit rule lists only skipped, `pr-open` and `failed`.
+  - When a ticket has both `agent:answered` and `agent:needs-human` (the user added one and didn't remove the other), answered wins. `agent:failed` still wins over answered: a retry means removing `agent:failed`.
+  - A resumed build label with an open blocker also waits, so a blocked ticket is never built.
+  - The transition fails a `done` plan step that left no plan file, and a `done` phase step that didn't lower the count of `todo` phases, so a runner can't loop on the same phase.
+  - Screenshot URLs use the upload's commit SHA instead of the branch, so re-uploading `<issue>/<file>.png` in a later round doesn't change older comments.
+  - `withCloses` appends `Closes #N` when the agent's PR body lacks it.
+  - `runner.ts`, `worktrees.ts` and the `agents` script were phase 5 files; the dry run needed them now.
+- Checked:
+  - `bun run agents 73 --dry-run`: 20 closed tickets skipped, #109 would start questions in slot 3, the other 7 open tickets wait for the questions slot. Only GET requests. Without `--dry-run` it exits 1.
+  - `gh api` exits non-zero on 404 and prints `(HTTP 404)` on stderr; `GhError.status` reads it. `--paginate --jq '.[]'` gives one JSON object per line.
+  - `agent-assets` doesn't exist yet and none of the runner labels exist. CI runs only on PRs and pushes to `master`, so the orphan branch triggers nothing.
+  - `bun run verify` exited 0 (with `LD_LIBRARY_PATH` for `sharp`): 1122 + 458 + 140 tests.
+  - Not run against GitHub: `uploadScreenshot`, `ensureLabels`, `changeLabels`, `postComment` and `createPr` (they write). Phase 5's first real run is their first check.
