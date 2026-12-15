@@ -11,11 +11,11 @@ Run everything from the repo root. The toolkit (`bun run dev:*`) replaces only t
 
 1. **Start the stack.** Check what is already up before starting anything:
    ```bash
-   curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3001/   # backend (any code = up)
-   curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3000/   # web app
-   psql service=sinwy_ro -c "SELECT 1"                               # database
+   curl -s -o /dev/null -w "%{http_code}\n" "${BACKEND_URL:-http://localhost:3001}/"   # backend (any code = up)
+   curl -s -o /dev/null -w "%{http_code}\n" "${WEB_URL:-http://localhost:3000}/"       # web app
+   psql service=sinwy_ro -c "SELECT 1"                                                # database
    ```
-   Start only what is down: `bun run db:up`, then `bun run start:server` and `bun run start:web` as long-running background processes, each with its output sent to a log file you can read. Clear old browser artifacts so nothing stale gets read: `rm -f .playwright-cli/page-*.yml .playwright-cli/console-*.log`. The tools need `EMAIL_DRIVER=console` and `SEED_EMAIL_BASE` in `Sinwy.Backend/.env`. You can't read `.env`. If a tool says a value is missing, ask the user to set it.
+   `WEB_URL` and `BACKEND_URL` are set when you run in another copy of the stack (a slot); without them the app is on ports 3000 and 3001. Start only what is down: `bun run db:up`, then `bun run start:server` and `bun run start:web` as long-running background processes, each with its output sent to a log file you can read. Clear old browser artifacts so nothing stale gets read: `rm -f .playwright-cli/page-*.yml .playwright-cli/console-*.log`. The tools need `EMAIL_DRIVER=console` and `SEED_EMAIL_BASE` in `Sinwy.Backend/.env`. You can't read `.env`. If a tool says a value is missing, ask the user to set it.
 2. **Plan the test.** Write down the steps a user takes and what each step should change: the page, DB rows, an email, a Polar call. Mark each step as real or simulated (see [references/app-map.md](references/app-map.md)).
 3. **Seed.** Start from the nearest scenario. Click through only the steps you are testing ([references/seed-scenario.md](references/seed-scenario.md)).
 4. **Log in.** Use `dev:login-as --state` and load the file into the browser ([references/login-as.md](references/login-as.md)). If the test is about login itself, use the form.
@@ -30,7 +30,7 @@ Run everything from the repo root. The toolkit (`bun run dev:*`) replaces only t
    - Email: `bun run dev:last-email --to <email>`, then open the link from `links` in the browser ([references/last-email.md](references/last-email.md)).
    - Polar: `bun run dev:simulate-polar-webhook` stands in for the payment ([references/simulate-polar-webhook.md](references/simulate-polar-webhook.md)).
    - Logs: `.agents/skills/e2e-test/scripts/log-errors.sh <log> [from line]` prints the distinct warnings and errors with counts and the line to pass next time, so each check covers only new lines. Don't grep the logs raw.
-7. **Clean up.** Run `bunx playwright-cli close`. Stop only the processes you started. Leave seeded data in place, because every run creates fresh users.
+7. **Clean up.** Run `bunx playwright-cli close`. Never run `close-all`, `kill-all` or `delete-data` without `-s=<session>`: they reach other agents' browsers too. Stop only the processes you started, by their PID; never `pkill` or `killall` by name, because other copies of the stack may be running. Leave seeded data in place, because every run creates fresh users.
 8. **Report** in the format below.
 
 ## Waiting
@@ -46,7 +46,7 @@ Checked before; don't investigate them again.
 - Web log and console: TanStack devtools logs `Cannot read properties of null (reading 'append')` during SSR, and Vite echoes console errors with a `[vite] (client) [console.error]` prefix. Both are dev-only; `log-errors.sh` and `console-errors.sh` hide them.
 - `playwright-cli` keeps one named session alive at a time, and `playwright-cli list` can hang. When it reports "not open", reopen with `open` and `state-load`.
 - `page.ts` can't target a named `playwright-cli` session; switch users with `close`, `open` and `state-load`.
-- File URLs (avatars, logos) use the `BETTER_AUTH_URL` origin (`localhost:3000` locally); `keyFromFileUrl` silently ignores any other origin.
+- File URLs (avatars, logos) use the `BETTER_AUTH_URL` origin (the web app URL locally); `keyFromFileUrl` silently ignores any other origin.
 
 ## Known Polar sandbox behaviour
 

@@ -1,9 +1,15 @@
 import { randomBytes } from "node:crypto";
-import { chmod, writeFile } from "node:fs/promises";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import appConfig from "@config";
 import { SQL } from "bun";
+import {
+	joinBlocks,
+	passEntry,
+	withoutPassEntries,
+	withoutSections,
+} from "./agentDbFiles";
 import { assertLocalDev } from "./assertLocalDev";
 
 const agentRoles = [
@@ -23,7 +29,9 @@ const agentRoles = [
 	},
 ] as const;
 
-const serviceFilePath = join(homedir(), ".pg_service.conf");
+// a slot sets PGSERVICEFILE so its services point at its own database
+const serviceFilePath =
+	process.env["PGSERVICEFILE"] || join(homedir(), ".pg_service.conf");
 const passFilePath = join(homedir(), ".pgpass");
 
 assertLocalDev("set up agent DB roles");
@@ -35,50 +43,15 @@ const readTextFile = async (path: string) => {
 	return (await file.exists()) ? await file.text() : "";
 };
 
-const withoutSections = (content: string, names: string[]) => {
-	let skipping = false;
-	return content
-		.split("\n")
-		.filter((line) => {
-			const header = line.match(/^\s*\[(.+)\]\s*$/);
-			if (header?.[1] !== undefined) {
-				skipping = names.includes(header[1]);
-			}
-			return !skipping;
-		})
-		.join("\n")
-		.trim();
-};
-
-const withoutPassEntries = (content: string, users: string[]) =>
-	content
-		.split("\n")
-		.filter((line) => {
-			const [host, port, database, user] = line.split(":");
-			return !(
-				host === appConfig.POSTGRES_HOST &&
-				port === String(appConfig.POSTGRES_PORT) &&
-				database === appConfig.POSTGRES_DB &&
-				user !== undefined &&
-				users.includes(user)
-			);
-		})
-		.join("\n")
-		.trim();
-
-const joinBlocks = (separator: string, blocks: string[]) =>
-	`${blocks.filter(Boolean).join(separator)}\n`;
-
 const sql = new SQL(appConfig.DB_URL);
 const database = quoteIdent(appConfig.POSTGRES_DB);
 const owner = quoteIdent(appConfig.POSTGRES_USER);
+const server = { host: appConfig.POSTGRES_HOST, port: appConfig.POSTGRES_PORT };
 const passEntries: string[] = [];
 
 for (const { role, privileges, readOnly, statementTimeout } of agentRoles) {
 	const password = randomBytes(24).toString("hex");
-	passEntries.push(
-		`${appConfig.POSTGRES_HOST}:${appConfig.POSTGRES_PORT}:${appConfig.POSTGRES_DB}:${role}:${password}`,
-	);
+	passEntries.push(passEntry(server, role, password));
 
 	const [existing] = await sql`select 1 from pg_roles where rolname = ${role}`;
 	const roleAction = existing ? "ALTER" : "CREATE";
@@ -118,6 +91,7 @@ const serviceSections = agentRoles.map(({ service, role }) =>
 	].join("\n"),
 );
 
+await mkdir(dirname(serviceFilePath), { recursive: true });
 await writeFile(
 	serviceFilePath,
 	joinBlocks("\n\n", [
@@ -129,7 +103,7 @@ await writeFile(
 await writeFile(
 	passFilePath,
 	joinBlocks("\n", [
-		withoutPassEntries(await readTextFile(passFilePath), roleNames),
+		withoutPassEntries(await readTextFile(passFilePath), server, roleNames),
 		...passEntries,
 	]),
 	{ mode: 0o600 },

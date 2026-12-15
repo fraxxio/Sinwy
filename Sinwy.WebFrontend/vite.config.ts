@@ -9,6 +9,9 @@ import appConfig from "./src/shared/lib/appConfig";
 const config = defineConfig({
 	resolve: { tsconfigPaths: true },
 	server: {
+		port: appConfig.WEB_PORT,
+		// a busy port must fail: falling through to the next one would take the backend's
+		strictPort: true,
 		// ponytail: dev proxy keeps auth cookies same-origin; set BACKEND_URL if the backend isn't on :3001
 		proxy: { "/api": appConfig.BACKEND_URL },
 		// on by default under an AI agent; with devtools' console piping it echoes each browser error back forever
