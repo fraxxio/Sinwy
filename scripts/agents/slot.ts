@@ -186,7 +186,8 @@ const up = async (slot: Slot, worktreeArg: string) => {
 	);
 };
 
-const down = async (slot: Slot) => {
+/** Stops the slot's servers and browser and keeps the lease. */
+const stop = async (slot: Slot) => {
 	await stopListeners(slot);
 	const worktree = await readLease(slot);
 	// playwright-cli keeps sessions per workspace, so close it from the worktree
@@ -197,12 +198,16 @@ const down = async (slot: Slot) => {
 			: repoRoot,
 		{},
 	);
+};
+
+const down = async (slot: Slot) => {
+	await stop(slot);
 	await rm(slot.leaseFile, { force: true });
 	console.log(`Slot ${slot.slot} is down; ${slot.database} is kept`);
 };
 
 const usage =
-	"Usage: bun run slot:up <1-3> <worktree> | bun run slot:down <1-3>";
+	"Usage: bun run slot:up <1-3> <worktree> | bun run slot:down <1-3> | bun run scripts/agents/slot.ts stop <1-3>";
 
 if (import.meta.main) {
 	const [command, slotArg, worktreeArg] = process.argv.slice(2);
@@ -212,6 +217,8 @@ if (import.meta.main) {
 			await up(slot, worktreeArg);
 		} else if (command === "down") {
 			await down(slot);
+		} else if (command === "stop") {
+			await stop(slot);
 		} else {
 			throw new Error(usage);
 		}

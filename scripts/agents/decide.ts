@@ -124,7 +124,7 @@ type Candidate = {
 
 const has = (ticket: Ticket, name: Label) => ticket.labels.includes(name);
 
-const stopReason = (ticket: Ticket) => {
+export const stopReason = (ticket: Ticket) => {
 	if (ticket.state === "closed") return "closed";
 	if (has(ticket, label.skip)) return label.skip;
 	if (has(ticket, label.prOpen)) return label.prOpen;

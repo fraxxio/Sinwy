@@ -158,6 +158,18 @@ export const createGithub = (gh: Gh = ghCli) => {
 			);
 		},
 
+		getIssue: async (issue: number) => {
+			const parsed = issueSchema.parse(
+				JSON.parse(await api("GET", `${repo}/issues/${issue}`)),
+			);
+			return {
+				number: parsed.number,
+				title: parsed.title,
+				state: parsed.state,
+				labels: parsed.labels.map((l) => l.name),
+			};
+		},
+
 		listComments: async (issue: number) =>
 			z
 				.array(commentSchema)

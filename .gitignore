@@ -46,3 +46,6 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 
 # per-worktree Claude settings (a slot writes its env here)
 .claude/settings.local.json
+
+# agent runner state and session logs
+.agent-runs/

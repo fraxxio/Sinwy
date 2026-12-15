@@ -12,9 +12,10 @@ Run a phase with the `implementation-phase` skill. Finished phases and their log
 | 2 | Slot scripts | 1 | done | `feat(tooling, backend): add slot:up and slot:down so a worktree runs its own copy of the stack` |
 | 3 | Ticket skills and the unattended contract | 2 | done | `feat(tooling): add the ticket-questions and ticket-ship skills and the result contract for runner sessions` |
 | 4 | Runner core: GitHub and decisions | 3 | done | `feat(tooling): add the agent runner's GitHub adapter and the ticket decision logic, with a dry run` |
-| 5 | Runner sessions, slots and loop | 4 | todo | |
-| 6 | Trial run on a test parent | 5 | todo | |
-| 7 | Review, docs and cleanup | 6 | todo | |
+| 5 | Runner sessions, slots and loop | 4 | done | `feat(tooling): run the agent runner loop with claude sessions, slot leases, usage-limit pauses and resume` |
+| 6 | Ticket cleanup | 5 | todo | |
+| 7 | Trial run on a test parent | 6 | todo | |
+| 8 | Review, docs and cleanup | 7 | todo | |
 
 ## Decisions
 
@@ -35,13 +36,21 @@ Settled with the product owner. Ask before changing any of them.
 1. The runner does every GitHub write (comments, labels, screenshot upload, push, PR). Agents only read GitHub with `gh` and return a structured result.
 2. Labels: `agent:skip` and `agent:answered` (set by the user); `agent:asking`, `agent:needs-human`, `agent:planning`, `agent:building`, `agent:shipping`, `agent:failed` and `agent:pr-open` (set by the runner); `human-review` on the PR. When the questions step finds nothing to ask, the runner sets `agent:answered` itself, with a one-line comment.
 3. Screenshots go to an orphan branch `agent-assets` at `<issue>/<file>.png` through the contents API and are embedded with `raw.githubusercontent.com` URLs. The repo is public, so screenshots use seeded data only.
-4. Worktrees live at `../Sinwy-worktrees/<N>-<slug>` on branch `<N>-<slug>`. After its PR opens, a ticket's worktree is removed if it's clean; the branch stays.
+4. Worktrees live at `../Sinwy-worktrees/<N>-<slug>` on branch `<N>-<slug>`. After its PR opens, a ticket's worktree is removed if it's clean; the branch stays until the PR is merged (see 11).
 5. The plan for ticket N is `docs/issue-<N>-plan.md` with log `docs/issue-<N>-log.md`.
 6. Slot n (1–3): web port `3000 + 100n`, backend port `3001 + 100n`, databases `sinwy_slot<n>` and `sinwy_slot<n>_test`, browser session `slot<n>`. The dev database is dropped and migrated again each time a ticket takes the slot.
 7. `--permission-mode auto`, a 3-hour wall-clock limit per step, a 60-second poll.
 8. Every agent comment starts with a visible line naming it as the agent's and carries a hidden `<!-- agent-runner -->` marker.
 9. A failed step gets no automatic retry: `agent:failed`, a comment with the summary and the log path, and the slot is freed. Only a usage-limit stop is paused and resumed.
 10. Handling PR review comments is out of scope; the human takes over at `human-review`.
+11. Cleanup touches only what `.agent-runs/state.json` records the runner made, never with `--force`. Once a ticket is closed or its PR is merged:
+    - its session is stopped and its slot freed;
+    - its worktree is removed if clean;
+    - its local and remote branch are deleted if the PR merged that exact tip, or if the branch has nothing beyond `origin/master`;
+    - its transient labels (`agent:asking`, `agent:needs-human`, `agent:answered`, `agent:planning`, `agent:building`, `agent:shipping`) are removed. `agent:pr-open`, `agent:failed` and `agent:skip` stay as the record, so a reopened issue isn't picked up again until the user removes them;
+    - its `.agent-runs/<issue>/` logs and state entry are deleted once nothing else is kept.
+
+    Anything kept is reported with the reason. Screenshots on `agent-assets` stay, because closed issues still embed them. PRs are never closed or reopened.
 
 ## Standing notes
 
@@ -65,16 +74,19 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
   - There's no `--append-system-prompt-file` flag; pass the text to `--append-system-prompt`.
   - A `$schema` key in the `--json-schema` value silently turns structured output off. `resultJsonSchema` strips it. See the phase 3 log.
   - The `ask` rule for `psql service=sinwy_rw` refuses headless (listed in `permission_denials`), so runner sessions can't write data with psql. Whether an `allow` in the worktree's `settings.local.json` overrides it is unchecked; ask the user before relying on it.
-  - `rate_limit_event` carries `rate_limit_info` with `status`, `resetsAt` (epoch seconds), `rateLimitType` (`five_hour` seen) and `overageStatus`. Only `status: "allowed"` has been seen.
-- **Runner core (phase 4):**
-  - Each tick: `github.listTickets(parent)`, add `plan` from `readPlan(await findWorktree(n), n)`, then `decide({ tickets, leases, paused })`. Act on `start` (take the lease busy, set `stepLabel[step]` with `labelChange`, spawn) and `release` (`slot:down`, drop the lease). After a session, apply `transition(...)`: a `keep` leaves the lease idle for the next `decide`. See the phase 4 log.
-  - Before posting `transition.comment`, upload each screenshot with `uploadScreenshot` and apply `replaceScreenshots`. Ship's `pr` already has `Closes #N`; open it with `createPr` and the `human-review` label after pushing.
-  - The runner labels and `agent-assets` don't exist yet; call `ensureLabels()` at start. The GitHub write functions have only been tested with a fake `gh`.
-  - **`origin/master` has none of the runner's commits** (they're on `agent-runner`), so a worktree branched from it has no `ticket-questions` or `ticket-ship` skill and no contract. Ask the user to merge before the first real run, or how else to test.
-- **Runner sessions (phase 3):**
-  - The contract is `scripts/agents/contract.md`, with `{{issue}}`, `{{owner}}` and `{{plan}}` replaced as plain text. The result schema and its JSON Schema are `resultSchema(step)` and `resultJsonSchema(step)` in `scripts/agents/result.ts`.
-  - Agents leave the slot's servers and browser running; the contract promises the runner stops them after every step. They can't be trusted to stop them: in the manual run the agent lost the PIDs.
-  - A questions step on #111 took 6–9 minutes, about 100 turns and $2–3, with screenshots.
+  - `rate_limit_event` carries `rate_limit_info` with `status`, `resetsAt` (epoch seconds), `rateLimitType` (`five_hour` seen) and `overageStatus`. Only `status: "allowed"` has been seen; per the docs, `rejected` is a hit limit (see the phase 5 log).
+- **Runner loop (phase 5):**
+  - `tick()` in `runner.ts` loads tickets, then `tickPlan` (`loop.ts`) gives `resume`, `abandon` and the `decide` result. All state changes go through `serial()`, and nested `serial` calls deadlock. Sessions run outside it. See the phase 5 log.
+  - `.agent-runs/state.json` (`state.ts`): `tickets[N]` holds `worktree`, `branch`, `base`, `adopted` (found, not made), `pr` and `session`, plus `slots` (`{ slot, issue }`) and `pausedUntil`. A lease is busy iff its ticket has a `session`. Logs are in `.agent-runs/<N>/`: `<ts>-<step>[-resume].jsonl` and `<ts>-slot-<up|stop|down>.log`.
+  - Already there for phase 6: `github.getIssue(n)` (state and labels), `removeWorktree(path)` behind the pure `removalRefusal`, `listWorktrees()`, and `bun run scripts/agents/slot.ts stop <n>`.
+  - Verified against GitHub: `ensureLabels` (the labels now exist), `changeLabels`, `postComment`, `uploadScreenshot` (`agent-assets` now exists) and `getIssue`. Not yet run for real: `git push` and `createPr`.
+  - A questions step on #129 took 3.3 min, 31 turns and $0.61, on the user's default model (`claude-sonnet-4-6`). `slot:up` took 2 s.
+  - Ctrl+C mid-session, resume, the usage-limit pause and the 3-hour limit are untested; phase 7's restart check covers resume.
+  - **Screenshots show seeded emails, which are built from the owner's address** (`seedScenario`'s `emailBase`: `<local>+seed-<runId>-<label>@<domain>`). #129's comment already shows one. Ask the user how to fix it before phase 7 posts more.
+  - Waiting on the runner from a Claude session: foreground `sleep` is blocked, and background shells can't see host PIDs (`kill -0` and `/proc/<pid>` fail). Wait in a background loop on the console file, and match the runner's line for the outcome, not bare words like `failed` (the labels line has `agent:failed`).
+  - **`origin/master` has none of the runner's commits** (they're on the local, unpushed `agent-runner` branch), so a worktree branched from it has no `ticket-questions` or `ticket-ship` skill and no contract. Use `--base agent-runner` until they're merged. PRs still target `master`, so a PR from that base carries all of `agent-runner`. Ask again before phase 7 opens PRs from it.
+- **Runner sessions (phase 3):** the contract is `scripts/agents/contract.md`; the result schema is `resultSchema(step)` in `scripts/agents/result.ts`.
+- **Trial tickets:** parent #128 "Agent runner trial" has sub-issue #129 (an empty-invoices copy change), now at `agent:needs-human`, with worktree `../Sinwy-worktrees/129-account-billing-reword-the-empty-no-invo` and its state entry. Phase 6 can use #129 for its cleanup check, and phase 7 can reuse #128 as its parent.
 - **Repo and tools:**
   - The `.claude/skills/*` symlinks are committed, so worktrees get the skills.
   - `.claude/settings.local.json` is in the repo's `.gitignore`. Worktrees branched before phase 2's commit don't ignore it.
@@ -87,62 +99,84 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 
 ---
 
-## Phase 5: Runner sessions, slots and loop
+## Phase 6: Ticket cleanup
 
-**Goal:** `bun run agents <parent>` runs the whole loop: worktrees, slot leases, one `claude -p` per step, GitHub writes, pause on usage limits, and resume after a restart.
+**Goal:** a ticket that is finished, closed or abandoned leaves nothing behind except what's worth keeping, and every kept leftover is reported with its reason. Default 11 is the policy.
 
-**Files:** all new except the ones named.
-- Edit: `scripts/agents/runner.ts`. It has the CLI, `--dry-run` and `describe(decision)` for console lines; add the loop.
-- `scripts/agents/claude.ts`: spawn a session and parse its result.
-- Edit: `scripts/agents/worktrees.ts`. It has `repoRoot`, `worktreesRoot`, `findWorktree(issue)` and `readPlan`; add create and remove.
-- Edit: `.gitignore` (`.agent-runs/`). The `agents` script is already in `package.json`.
-- Edit: `scripts/agents/slot.ts`, to export a stop of the slot's servers and browser that keeps the lease. `stopListeners` and the browser close inside `down` already do this.
-- Read: `scripts/agents/decide.ts` (`decide`, `transition`, `labelChange`, `stepLabel`, `replaceScreenshots`), `scripts/agents/github.ts` (`createGithub`), `scripts/agents/result.ts` (`resultSchema`, `resultJsonSchema`) and `scripts/agents/contract.md`.
+**Files:**
+- New: `scripts/agents/cleanup.ts`. A pure `planCleanup(facts)` that returns actions and kept items, plus the code that applies them.
+- Edit:
+  - `scripts/agents/runner.ts`: `parseArgs` (add `--cleanup-only`), the `tick()` loop (sweep at start and on every tick; exit rule), `releaseSlot`, and the Ctrl+C path.
+  - `scripts/agents/loop.ts`: `tickPlan`. A live session on a stopped ticket currently stays `running`, so a stop goes here or in `decide`.
+  - `scripts/agents/decide.ts`: `decide`, `stopReason`, `exclusiveLabels`.
+  - `scripts/agents/github.ts`: `getIssue` exists; add `getPr` and `deleteBranch`.
+  - `scripts/agents/worktrees.ts`: `removeWorktree`, `removalRefusal` and `listWorktrees` exist; add branch facts (tip, checked out where, commits beyond `origin/master`) and prune.
+  - `scripts/agents/state.ts`: drop a ticket's entry.
+- Read: `scripts/agents/claude.ts` (`runSession` aborts on a signal; the runner has one controller for all sessions, so a per-ticket stop needs its own).
 
 **Steps:**
-- **Session command:** `claude -p <prompt>` run in the worktree with:
-  - `--permission-mode auto`;
-  - `--output-format stream-json --verbose`, logged to `.agent-runs/<issue>/<timestamp>-<step>.jsonl` in the main checkout;
-  - `--json-schema`;
-  - `--append-system-prompt` with the filled contract;
-  - `--session-id` from the runner, saved in `.agent-runs/state.json`.
-- **Prompts per step:**
-  - Questions: `/ticket-questions <N>`.
-  - Plan: `/implementation-plan` for issue #N, writing `docs/issue-<N>-plan.md`, with decisions taken from the owner's comments.
-  - Phase: `/implementation-phase docs/issue-<N>-plan.md`.
-  - Ship: `/ticket-ship <N>`.
-- **Worktrees:** branch `<N>-<slug>` from fresh `origin/master`. Removal refuses the main checkout and dirty worktrees.
-- **Slots:** a ticket runs `slot:up` when it takes a slot and `slot:down` when it frees it. After every step, stop the slot's servers and browser and keep the lease (the contract tells agents to leave them running).
-- **Child env:** add `$NIX_LD_LIBRARY_PATH` to the child's `LD_LIBRARY_PATH`.
-- **Usage limits:** find from the Claude Code docs what a usage-limit stop looks like in `rate_limit_event` and the result. Don't trigger one. Pause all new sessions until the reset, then `--resume` the stopped session with a short "continue".
-- **Stopping:** on Ctrl+C, stop the child sessions and keep the labels, so the next start resumes.
-- **Step time limit:** a step over 3 hours fails.
-- **Console:** print one line per transition.
+- **When:** the sweep runs at start and on every tick. `--cleanup-only` sweeps once and exits without starting sessions, and `--dry-run` prints the cleanup actions as well. The runner exits once only open PRs are left, so the next `bun run agents <parent>` or `--cleanup-only` cleans up merged tickets.
+- **Which tickets:** every ticket in `state.json`, not only the parent's current sub-issues. Fetch each one's issue state and PR state directly, so that a ticket unlinked from the parent still gets cleaned up.
+- **GitHub:** add `getIssue(n)`, `getPr(n)` (state, `merged`, head sha) and `deleteBranch(name)`. `deleteBranch` treats 404/422 as already gone and checks first that the remote tip equals the merged PR's head.
+- **Cases:**
+
+  | Case | Action |
+  | --- | --- |
+  | Closed, or PR merged, while its session runs | Stop the session, stop the slot's servers and browser, run `slot:down`, then clean up as below. `decide` returns a stop instead of `running`. |
+  | PR open, worktree clean | Remove the worktree and keep the branch (default 4). |
+  | Closed or merged, worktree clean | Close the worktree's playwright-cli sessions (from the worktree), `git worktree remove`, `git worktree prune`. |
+  | Worktree dirty | Keep it and report it. The branch is kept too. |
+  | PR merged, local tip equals the PR head | `git branch -D` and delete the remote branch. |
+  | Local tip has commits that aren't in the merged PR | Keep the branch and report it. |
+  | Closed with no PR, branch has nothing beyond `origin/master` | Delete the local branch. |
+  | Closed with unmerged work (closed as not planned, or PR closed unmerged) | Remove a clean worktree, keep the branch and report it. |
+  | PR merged, issue still open | Clean up the branch and worktree, leave the issue and its labels, and report it. |
+  | Open PR on a closed issue, or PR closed unmerged on an open issue | Report only. |
+  | Branch checked out somewhere else (for example the main checkout) | Keep it and report it. |
+  | `agent:skip` added mid-flight | `decide` already frees the slot. Keep the worktree for the user and report it. |
+  | Open ticket with `agent:failed` | Keep everything for debugging until the ticket closes. |
+  | Worktree folder deleted by hand | `git worktree prune`, then apply the branch rules. |
+  | Lease for a closed issue, an issue not in `state.json` or a worktree that's gone | `slot:down` and drop the lease. |
+  | Reopened issue | Nothing. The outcome labels keep it from being picked up again. |
+  | Ctrl+C | Nothing. The next start resumes. |
+
+- **Labels:** on a closed issue, remove the transient labels and keep `agent:pr-open`, `agent:failed` and `agent:skip`.
+- **Logs and state:** delete `.agent-runs/<issue>/` and the ticket's state entry only when the sweep keeps nothing else for it.
+- **Guards:**
+  - Never the main checkout, `master`, the base branch or anything not recorded in `state.json`.
+  - No `--force` on any git command.
+- **Console:** one line per action. Kept leftovers are listed at start, at exit and when a new one appears, not on every tick.
 
 **Tests that matter:**
-- Worktree removal never touches the main checkout or a dirty worktree.
-- Result parsing handles a missing `structured_output` as `failed`.
-- A paused runner starts no new sessions.
+- `planCleanup` never removes the main checkout, a dirty worktree or anything not in `state.json`.
+- It never deletes a branch whose tip differs from its merged PR's head, or that has commits beyond `origin/master` and no merged PR.
+- A ticket closed while its session runs gets a stop and its slot is freed.
+- A reopened issue with `agent:pr-open` stays finished.
+- Running the plan on the state after applying it gives no actions (the sweep is idempotent).
+- `--dry-run` changes nothing.
 
 **Done when:**
-- A single ticket goes from questions to `needs-human` on a test issue with the real runner.
+- Closing phase 5's test ticket and rerunning removes its worktree, branch, lease, logs, state entry and transient labels.
+- A dirty test worktree is kept and reported.
+- A second `--cleanup-only` changes nothing.
 
 **Verify:** None.
 
 ---
 
-## Phase 6: Trial run on a test parent
+## Phase 7: Trial run on a test parent
 
 **Goal:** the full flow works end to end, in parallel, on real tickets.
 
 **Files:** `scripts/agents/*` from phases 4–5; fixes go where the trial shows.
 
 **Steps:**
-- **Set-up:** with the user's OK, create a parent "Agent runner trial" with four sub-issues:
+- **Set-up:** with the user's OK, create a parent "Agent runner trial" with five sub-issues:
   - A: a small UI copy change that needs a decision.
   - B: a small non-UI change with nothing to decide.
   - C: blocked by A.
   - D: labelled `agent:skip`.
+  - E: closed by the user during its questions step.
 - **What to check while it runs:**
   - A gets a questions comment with working screenshots and `agent:needs-human`.
   - B goes straight to planning.
@@ -150,6 +184,8 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
   - C waits until A's PR is merged.
   - D is never touched.
   - Every PR targets `master`, has `Closes #N` and `human-review`, and doesn't contain the plan files.
+  - E's session stops when E closes, its slot frees, and its worktree and branch are removed.
+  - Once A's and B's PRs merge, a rerun removes their worktrees, local and remote branches, logs and state entries, and leaves only the outcome labels. A second rerun changes nothing.
 - **Restart:** stop the runner during a phase and start it again; the phase resumes.
 - Fix what breaks and record the gotchas in the standing notes.
 
@@ -157,13 +193,13 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 - A regression test for each bug the trial finds in pure code.
 
 **Done when:**
-- All four tickets end in the expected state without a manual prompt.
+- All five tickets end in the expected state without a manual prompt, and the cleanup leaves nothing it didn't report.
 
 **Verify:** The trial itself is the end-to-end check. Each ticket's app checks run in its slot.
 
 ---
 
-## Phase 7: Review, docs and cleanup
+## Phase 8: Review, docs and cleanup
 
 **Goal:** the destructive and trust-sensitive parts have been reviewed, and the runner is documented.
 
@@ -171,16 +207,16 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 
 **Steps:**
 - **Review:**
-  - Dropping databases, killing processes by port, removing worktrees and git push or branch operations.
+  - Dropping databases, killing processes by port, removing worktrees, git push and branch operations, and the cleanup sweep's deletions (local and remote branches, `.agent-runs/` logs).
   - The owner-only trust boundary for comments.
   - Secrets in `.agent-runs/` logs.
   - Fix what's found.
 - **Docs:**
-  - A README section: starting the runner, the labels and what each means, slots and their ports, and where logs are.
+  - A README section: starting the runner, `--cleanup-only`, the labels and what each means, slots and their ports, where logs are and what cleanup keeps.
   - One CLAUDE.md line on slot env if agents need it.
 - **Cleanup:**
   - Stop every dev server started during this plan.
-  - Remove trial worktrees and slot leases.
+  - Check that the runner's cleanup left no trial worktrees, branches or slot leases. Remove anything it kept, and report why it kept it.
   - Delete probe scripts and scratch screenshots.
   - Ask the user whether to close the trial issues.
 

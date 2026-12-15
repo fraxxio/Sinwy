@@ -253,3 +253,67 @@ Polar webhooks are simulated.
   - `agent-assets` doesn't exist yet and none of the runner labels exist. CI runs only on PRs and pushes to `master`, so the orphan branch triggers nothing.
   - `bun run verify` exited 0 (with `LD_LIBRARY_PATH` for `sharp`): 1122 + 458 + 140 tests.
   - Not run against GitHub: `uploadScreenshot`, `ensureLabels`, `changeLabels`, `postComment` and `createPr` (they write). Phase 5's first real run is their first check.
+
+## Phase 5: Runner sessions, slots and loop
+
+**Goal:** `bun run agents <parent>` runs the whole loop: worktrees, slot leases, one `claude -p` per step, GitHub writes, pause on usage limits, and resume after a restart.
+
+**Files:** all new except the ones named.
+- Edit: `scripts/agents/runner.ts`. It has the CLI, `--dry-run` and `describe(decision)` for console lines; add the loop.
+- `scripts/agents/claude.ts`: spawn a session and parse its result.
+- Edit: `scripts/agents/worktrees.ts`. It has `repoRoot`, `worktreesRoot`, `findWorktree(issue)` and `readPlan`; add create and remove.
+- Edit: `.gitignore` (`.agent-runs/`). The `agents` script is already in `package.json`.
+- Edit: `scripts/agents/slot.ts`, to export a stop of the slot's servers and browser that keeps the lease. `stopListeners` and the browser close inside `down` already do this.
+- Read: `scripts/agents/decide.ts` (`decide`, `transition`, `labelChange`, `stepLabel`, `replaceScreenshots`), `scripts/agents/github.ts` (`createGithub`), `scripts/agents/result.ts` (`resultSchema`, `resultJsonSchema`) and `scripts/agents/contract.md`.
+
+**Steps:**
+- **Session command:** `claude -p <prompt>` run in the worktree with:
+  - `--permission-mode auto`;
+  - `--output-format stream-json --verbose`, logged to `.agent-runs/<issue>/<timestamp>-<step>.jsonl` in the main checkout;
+  - `--json-schema`;
+  - `--append-system-prompt` with the filled contract;
+  - `--session-id` from the runner, saved in `.agent-runs/state.json`.
+- **State:** `.agent-runs/state.json` also records, per ticket, the worktree path, branch, base and PR number, once each exists. Phase 6's cleanup uses it as the list of what the runner made.
+- **Prompts per step:**
+  - Questions: `/ticket-questions <N>`.
+  - Plan: `/implementation-plan` for issue #N, writing `docs/issue-<N>-plan.md`, with decisions taken from the owner's comments.
+  - Phase: `/implementation-phase docs/issue-<N>-plan.md`.
+  - Ship: `/ticket-ship <N>`.
+- **Worktrees:** branch `<N>-<slug>` from fresh `origin/master`. Removal refuses the main checkout and dirty worktrees. Phase 6 decides when to remove them.
+- **Slots:** a ticket runs `slot:up` when it takes a slot and `slot:down` when it frees it. After every step, stop the slot's servers and browser and keep the lease (the contract tells agents to leave them running).
+- **Child env:** add `$NIX_LD_LIBRARY_PATH` to the child's `LD_LIBRARY_PATH`.
+- **Usage limits:** find from the Claude Code docs what a usage-limit stop looks like in `rate_limit_event` and the result. Don't trigger one. Pause all new sessions until the reset, then `--resume` the stopped session with a short "continue".
+- **Stopping:** on Ctrl+C, stop the child sessions and keep the labels, so the next start resumes.
+- **Step time limit:** a step over 3 hours fails.
+- **Console:** print one line per transition.
+
+**Tests that matter:**
+- Worktree removal never touches the main checkout or a dirty worktree.
+- Result parsing handles a missing `structured_output` as `failed`.
+- A paused runner starts no new sessions.
+
+**Done when:**
+- A single ticket goes from questions to `needs-human` on a test issue with the real runner.
+
+**Verify:** None.
+
+### Log (2026-12-15, `feat(tooling): run the agent runner loop with claude sessions, slot leases, usage-limit pauses and resume`)
+- Shipped:
+  - `scripts/agents/claude.ts`: `sessionArgs` (new session with `--session-id`, or `--resume <id>` with "continue"), `parseSession` (result, usage-limit, failed, incomplete), `childEnv` (adds `$NIX_LD_LIBRARY_PATH`, drops `CLAUDECODE`) and `runSession` (tees stream-json to the log, kills at the time limit or on abort).
+  - `scripts/agents/state.ts`: `.agent-runs/state.json` with per ticket `worktree`, `branch`, `base`, `adopted`, `pr` and the current `session` (id, step, slot, log, `activeMs`, `planBefore`, `started`), plus slot leases and `pausedUntil`.
+  - `scripts/agents/loop.ts`: pure `tickPlan`. A lease is busy while its ticket has a session. A recorded session with no live process is resumed, unless its ticket stopped, in which case it's abandoned and `decide` releases the slot.
+  - `scripts/agents/runner.ts`: the loop (60 s poll, an immediate tick after each session), `--base <ref>`, the step prompts, GitHub writes from the transition (push and PR, screenshots, comment, labels from a fresh `getIssue`), and Ctrl+C.
+  - `worktrees.ts`: `branchName`, `createWorktree` (reuses an existing worktree or branch; `--no-track`), `removalRefusal` and `removeWorktree`. `slot.ts stop <n>` stops servers and browser and keeps the lease. `getIssue` in `github.ts`. `.agent-runs/` in `.gitignore`.
+  - 22 new tests (`claude`, `loop`, `worktrees`).
+- Differs from plan:
+  - Ctrl+C and usage-limit stops share one path: the session stays in `state.json` and is resumed with `--resume <id>` and "continue" on the next tick after the reset, or on the next start. The 3-hour limit counts running time only, summed over resumes.
+  - A usage-limit stop is a `rate_limit_event` with `rate_limit_info.status: "rejected"` (its `resetsAt` gives the pause), or an error result with `api_error_status` 429 or "You've hit your … limit". This is from the Claude Code docs and wasn't triggered. Without `resetsAt` the pause is 30 minutes. CLI 2.1.148 predates `autoContinueAtUsageLimit` (2.1.234+).
+  - A step's labels and the slot are released at once when the transition frees it. If `slot:down` fails, the lease is dropped anyway, so a needs-human ticket can't restart in a still-leased build slot.
+  - A failure to start a step (worktree, `slot:up`, labels) fails the ticket like a failed step.
+  - The runner adopts a worktree it finds but didn't make, and marks it `adopted` in the state, for phase 6's guards.
+- Checked:
+  - Real run, `bun run agents 128 --base agent-runner`, on test parent #128 with sub-issue #129 (with the user's OK). It created the 10 labels, then the worktree from local `agent-runner`; `slot:up 3` took 2 s. The questions step took 3.3 min, 31 turns and $0.61, with no permission denials. It set `agent:asking`, then `agent:needs-human`, and posted the comment with the agent header, marker and one screenshot. The screenshot's `raw.githubusercontent.com` URL returns the PNG, and the `agent-assets` branch was created. After the step, slot 3's servers and browser were stopped, the slot freed, and the session cleared from the state.
+  - SIGINT on the idle runner: "Stopped." and exit 0. A dry rerun shows #129 waiting for the owner.
+  - **The screenshot shows a seeded user's email, `<owner's local part>+seed-…`, because seed emails are built from the owner's address** (`seedScenario`'s `emailBase`). The repo is public. Reported to the user.
+  - Not checked: Ctrl+C during a session and its resume, a real usage-limit stop, the step time limit, and the push and PR (ship) path.
+  - `bun run verify` exited 0: 1122 + 458 + 162 tests.
