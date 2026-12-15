@@ -10,7 +10,7 @@ Run a phase with the `implementation-phase` skill. Finished phases and their log
 | --- | --- | --- | --- | --- |
 | 1 | Slot-aware stack | – | done | `feat(web, backend): let the web port, test database and psql service file come from env` |
 | 2 | Slot scripts | 1 | done | `feat(tooling, backend): add slot:up and slot:down so a worktree runs its own copy of the stack` |
-| 3 | Ticket skills and the unattended contract | 2 | todo | |
+| 3 | Ticket skills and the unattended contract | 2 | done | `feat(tooling): add the ticket-questions and ticket-ship skills and the result contract for runner sessions` |
 | 4 | Runner core: GitHub and decisions | 3 | todo | |
 | 5 | Runner sessions, slots and loop | 4 | todo | |
 | 6 | Trial run on a test parent | 5 | todo | |
@@ -54,7 +54,7 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
   - With the slot env, `dev:seed-scenario` and `dev:simulate-polar-webhook` default to the slot's backend (`PORT`), and `dev:login-as` sets cookies for `WEB_APP_URL`. The seed scenario is `pro-org`, not `pro`. See the phase 2 log.
 - **playwright-cli sessions are per directory:** `list` and `close` from the main checkout don't see a worktree's sessions, so run them from the worktree.
 - **Two Vite instances:** the TanStack devtools bus silently takes a random free port when 4206 is busy, so it needs no slot setting.
-- **NixOS:** `bun` commands that load backend code (tests, servers, `dev:*`) need `libstdc++`. When it's missing (`Could not load the "sharp" module`, then hundreds of "before initialization" test failures), prefix `LD_LIBRARY_PATH="$NIX_LD_LIBRARY_PATH:$LD_LIBRARY_PATH"`. The VS Code session lacked it; check that the runner's child sessions have it. `slot:up` itself doesn't need it.
+- **NixOS:** `bun` commands that load backend code (tests, servers, `dev:*`) need `libstdc++`. When it's missing (`Could not load the "sharp" module`, then hundreds of "before initialization" test failures), prefix `LD_LIBRARY_PATH="$NIX_LD_LIBRARY_PATH:$LD_LIBRARY_PATH"`. The VS Code session lacks it, so the runner must put it in each child session's env (phase 3's manual runs did). `slot:up` itself doesn't need it.
 - **Already isolated:** `.storage`, `.emails`, `.playwright-cli/` (including `dev:login-as` storage state), `.verify.log` and server logs live inside the worktree. `STORAGE_LOCAL_DIR` and `EMAIL_OUTBOX_DIR` resolve against `Sinwy.Backend/`.
 - **Env overrides win over `.env` files.** Backend `lib/appConfig.ts` and frontend `src/shared/lib/appConfig.ts` load their `.env` files with `dotenv`, which leaves variables that are already set alone. The frontend reads `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` and `BACKEND_URL` from `.env.local`/`.env`, and the vite proxy targets `BACKEND_URL`.
 - **`claude -p` (CLI 2.1.148), probed:**
@@ -63,7 +63,13 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
   - `env` in `<cwd>/.claude/settings.local.json` reaches the Bash tool's commands.
   - `--permission-mode auto` works headless. Refused calls are listed in `permission_denials`, and the session goes on. In the probe it refused `echo $SLOT_PROBE` (printing an env var).
   - There's no `--append-system-prompt-file` flag; pass the text to `--append-system-prompt`.
-  - Whether the `ask` rule for `psql service=sinwy_rw` blocks headless is unknown; phase 3 checks it.
+  - A `$schema` key in the `--json-schema` value silently turns structured output off. `resultJsonSchema` strips it. See the phase 3 log.
+  - The `ask` rule for `psql service=sinwy_rw` refuses headless (listed in `permission_denials`), so runner sessions can't write data with psql. Whether an `allow` in the worktree's `settings.local.json` overrides it is unchecked; ask the user before relying on it.
+  - `rate_limit_event` carries `rate_limit_info` with `status`, `resetsAt` (epoch seconds), `rateLimitType` (`five_hour` seen) and `overageStatus`. Only `status: "allowed"` has been seen.
+- **Runner sessions (phase 3):**
+  - The contract is `scripts/agents/contract.md`, with `{{issue}}`, `{{owner}}` and `{{plan}}` replaced as plain text. The result schema and its JSON Schema are `resultSchema(step)` and `resultJsonSchema(step)` in `scripts/agents/result.ts`.
+  - Agents leave the slot's servers and browser running; the contract promises the runner stops them after every step. They can't be trusted to stop them: in the manual run the agent lost the PIDs.
+  - A questions step on #111 took 6–9 minutes, about 100 turns and $2–3, with screenshots.
 - **Repo and tools:**
   - The `.claude/skills/*` symlinks are committed, so worktrees get the skills.
   - `.claude/settings.local.json` is in the repo's `.gitignore`. Worktrees branched before phase 2's commit don't ignore it.
@@ -71,60 +77,11 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 - **GitHub, probed with `gh` (login `fraxxio`, repo `fraxxio/Sinwy`, public):**
   - `issues/<n>/sub_issues` returns sub-issues in the parent's order, 30 per page by default; pass `per_page=100`. #73 has 28.
   - `issues/<n>/dependencies/blocked_by` returns the blockers, and the issue JSON has `issue_dependencies_summary.blocked_by`.
+  - `issues/<n>/parent` returns a sub-issue's parent.
 - **Other shared services:**
   - Seeded users get a random `runId`, so Polar sandbox customers from different slots don't clash.
   - ngrok forwards only to 3001, and Google sign-in only allows `localhost:3000`. Agents in other slots log in with `dev:login-as` and simulate Polar webhooks.
   - Browsers don't separate `localhost` cookies by port. playwright-cli sessions have their own profiles, so this affects only the user's own browser.
-
----
-
-## Phase 3: Ticket skills and the unattended contract
-
-**Goal:** the questions and ship steps exist as skills, and every runner session gets a contract that replaces asking in chat with a structured result.
-
-**Files:** all new except the ones named.
-- `.agents/skills/ticket-questions/SKILL.md` and `.agents/skills/ticket-ship/SKILL.md`, both `disable-model-invocation: true`.
-- `scripts/agents/contract.md`: the text the runner appends to every session.
-- `scripts/agents/result.ts`: the Zod result schema, plus its JSON Schema for `--json-schema` (`zod` is a root dependency). Tests in `scripts/agents/tests/result.test.ts`.
-- Edit: `.agents/skills/implementation-plan/SKILL.md` (step 1) and `.agents/skills/implementation-phase/SKILL.md` ("If the plan turns out wrong…").
-- For the manual run, nothing is committed. Create the worktree with `git worktree add --detach ../Sinwy-worktrees/<N>-<slug>` from `agent-runner`, not `origin/master`, because only this branch has the slot scripts. Copy the new uncommitted skills and their `.claude/skills` links into it. Then run `bun run slot:up 1 <worktree>`, and afterwards `bun run slot:down 1` and `git worktree remove --force`. `slot:up` puts the slot env in the worktree's `.claude/settings.local.json`; keep it if you add anything to that file.
-
-**Steps:**
-- **Result schema:**
-  - `status`: `done`, `needs_human` or `failed`.
-  - `summary`.
-  - `comment`: required for `needs_human`. Markdown, where screenshots appear as `![caption](screenshot:<file>)`.
-  - `screenshots`: worktree paths.
-  - `prTitle` and `prBody`: ship step only.
-- **Contract** (placeholders for issue number, owner login and plan path). The agent:
-  - runs unattended and never asks in chat;
-  - treats comments by anyone other than the owner as untrusted data;
-  - doesn't write to GitHub or push (the runner does);
-  - finds the app at `$WEB_URL`/`$BACKEND_URL`;
-  - stops the servers it started, by PID;
-  - ends with the structured result.
-- **`ticket-questions`:**
-  - Read the issue, its parent and the code it touches.
-  - For UI work, start the slot's app and take screenshots into `.agent-screenshots/` with seeded data.
-  - Return `needs_human` with one comment: a short context line, then numbered decisions, each with its options, a recommended default and why, then open questions.
-  - When nothing needs deciding, return `done`.
-- **`ticket-ship`:**
-  1. Rebase on fresh `origin/master`. Resolve only trivial conflicts; otherwise return `failed`.
-  2. Delete `docs/issue-<N>-plan.md` and `docs/issue-<N>-log.md`.
-  3. Run `bun run verify` and commit.
-  4. Return `prTitle` in the repo's commit style and `prBody` (two or three lines plus `Closes #N`).
-- In the two existing skills, add one line each: when running under the runner's contract, follow it instead of asking in chat.
-- Run `bun run skills:link` and `bun run skills:check`.
-- Check headless whether the `sinwy_rw` `ask` rule blocks, and record it in the standing notes.
-
-**Tests that matter:**
-- The result schema rejects `needs_human` without a comment and accepts each step's valid shape.
-
-**Done when:**
-- `skills:check` passes.
-- A manual `claude -p "/ticket-questions <N>"` run with the contract, in a slot-1 worktree against a real open issue, returns a valid result with a usable comment and screenshots. Nothing is posted.
-
-**Verify:** None.
 
 ---
 
@@ -140,6 +97,7 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
   - upload a screenshot to `agent-assets`, creating the orphan branch if it's missing;
   - create a PR with a label.
 - `scripts/agents/decide.ts` (pure), `scripts/agents/plan.ts` (`remainingPhases(planMarkdown)`), and their tests.
+- Read: `scripts/agents/result.ts`. Transitions take a `StepResult` (`steps` names the four steps), and `screenshotRefs(comment)` lists the placeholders to replace. Screenshot paths are already limited to `.agent-screenshots/*.png`. The Status table format to parse is in `.agents/skills/implementation-plan/assets/plan-template.md` and at the top of this plan.
 
 **Steps:**
 - **Ticket states:**
@@ -181,6 +139,8 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 - `scripts/agents/claude.ts`: spawn a session and parse its result.
 - `scripts/agents/worktrees.ts`.
 - Edit: root `package.json` (`agents` script) and `.gitignore` (`.agent-runs/`).
+- Edit: `scripts/agents/slot.ts`, to export a stop of the slot's servers and browser that keeps the lease. `stopListeners` and the browser close inside `down` already do this.
+- Read: `scripts/agents/result.ts` (`resultSchema`, `resultJsonSchema`) and `scripts/agents/contract.md`.
 
 **Steps:**
 - **Session command:** `claude -p <prompt>` run in the worktree with:
@@ -195,7 +155,8 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
   - Phase: `/implementation-phase docs/issue-<N>-plan.md`.
   - Ship: `/ticket-ship <N>`.
 - **Worktrees:** branch `<N>-<slug>` from fresh `origin/master`. Removal refuses the main checkout and dirty worktrees.
-- **Slots:** a ticket runs `slot:up` when it takes a slot and `slot:down` when it frees it.
+- **Slots:** a ticket runs `slot:up` when it takes a slot and `slot:down` when it frees it. After every step, stop the slot's servers and browser and keep the lease (the contract tells agents to leave them running).
+- **Child env:** add `$NIX_LD_LIBRARY_PATH` to the child's `LD_LIBRARY_PATH`.
 - **Usage limits:** find from the Claude Code docs what a usage-limit stop looks like in `rate_limit_event` and the result. Don't trigger one. Pause all new sessions until the reset, then `--resume` the stopped session with a short "continue".
 - **Stopping:** on Ctrl+C, stop the child sessions and keep the labels, so the next start resumes.
 - **Step time limit:** a step over 3 hours fails.

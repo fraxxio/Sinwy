@@ -13,7 +13,7 @@ A plan is two files:
 
 ## Steps
 
-1. Settle open product decisions with the user before writing (the `grilling` skill helps). What they settle goes under **Decisions**; your own unconfirmed choices go under **Defaults**.
+1. Settle open product decisions with the user before writing (the `grilling` skill helps). What they settle goes under **Decisions**; your own unconfirmed choices go under **Defaults**. Under the agent runner's contract, take decisions from the owner's issue comments and return `needs_human` for any that are still open, instead of asking in chat.
 2. Read only the code you need to place the work: find it with `grep -n` and read line ranges. Record what you learn in the phases' **Files** lists so the phase agents don't search again.
 3. Copy [assets/plan-template.md](assets/plan-template.md) into `docs/<topic>-plan.md` and fill it in. Create `docs/<topic>-log.md` with only its title and a link back to the plan.
 4. Put facts you verified while planning (API behaviour, limits, error codes) under **Standing notes**, so no phase checks them again.

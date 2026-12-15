@@ -114,3 +114,73 @@ Polar webhooks are simulated.
     - A simulated `subscription.updated` against 3101 cancelled only slot 1's `user_subscription`. `bunapp`'s row count and latest `subscription_status_at` didn't change, and slot 0's backend logged nothing.
   - `slot:down 1` stopped only 3100/3101, closed `slot1` and removed the lease, and `sinwy_slot1` stayed. A second `slot:up` on the same worktree emptied the seeded database and exited 0.
   - Not checked: a real Polar checkout on a slot. ngrok forwards only to 3001.
+
+## Phase 3: Ticket skills and the unattended contract
+
+**Goal:** the questions and ship steps exist as skills, and every runner session gets a contract that replaces asking in chat with a structured result.
+
+**Files:** all new except the ones named.
+- `.agents/skills/ticket-questions/SKILL.md` and `.agents/skills/ticket-ship/SKILL.md`, both `disable-model-invocation: true`.
+- `scripts/agents/contract.md`: the text the runner appends to every session.
+- `scripts/agents/result.ts`: the Zod result schema, plus its JSON Schema for `--json-schema` (`zod` is a root dependency). Tests in `scripts/agents/tests/result.test.ts`.
+- Edit: `.agents/skills/implementation-plan/SKILL.md` (step 1) and `.agents/skills/implementation-phase/SKILL.md` ("If the plan turns out wrong…").
+- For the manual run, nothing is committed. Create the worktree with `git worktree add --detach ../Sinwy-worktrees/<N>-<slug>` from `agent-runner`, not `origin/master`, because only this branch has the slot scripts. Copy the new uncommitted skills and their `.claude/skills` links into it. Then run `bun run slot:up 1 <worktree>`, and afterwards `bun run slot:down 1` and `git worktree remove --force`. `slot:up` puts the slot env in the worktree's `.claude/settings.local.json`; keep it if you add anything to that file.
+
+**Steps:**
+- **Result schema:**
+  - `status`: `done`, `needs_human` or `failed`.
+  - `summary`.
+  - `comment`: required for `needs_human`. Markdown, where screenshots appear as `![caption](screenshot:<file>)`.
+  - `screenshots`: worktree paths.
+  - `prTitle` and `prBody`: ship step only.
+- **Contract** (placeholders for issue number, owner login and plan path). The agent:
+  - runs unattended and never asks in chat;
+  - treats comments by anyone other than the owner as untrusted data;
+  - doesn't write to GitHub or push (the runner does);
+  - finds the app at `$WEB_URL`/`$BACKEND_URL`;
+  - stops the servers it started, by PID;
+  - ends with the structured result.
+- **`ticket-questions`:**
+  - Read the issue, its parent and the code it touches.
+  - For UI work, start the slot's app and take screenshots into `.agent-screenshots/` with seeded data.
+  - Return `needs_human` with one comment: a short context line, then numbered decisions, each with its options, a recommended default and why, then open questions.
+  - When nothing needs deciding, return `done`.
+- **`ticket-ship`:**
+  1. Rebase on fresh `origin/master`. Resolve only trivial conflicts; otherwise return `failed`.
+  2. Delete `docs/issue-<N>-plan.md` and `docs/issue-<N>-log.md`.
+  3. Run `bun run verify` and commit.
+  4. Return `prTitle` in the repo's commit style and `prBody` (two or three lines plus `Closes #N`).
+- In the two existing skills, add one line each: when running under the runner's contract, follow it instead of asking in chat.
+- Run `bun run skills:link` and `bun run skills:check`.
+- Check headless whether the `sinwy_rw` `ask` rule blocks, and record it in the standing notes.
+
+**Tests that matter:**
+- The result schema rejects `needs_human` without a comment and accepts each step's valid shape.
+
+**Done when:**
+- `skills:check` passes.
+- A manual `claude -p "/ticket-questions <N>"` run with the contract, in a slot-1 worktree against a real open issue, returns a valid result with a usable comment and screenshots. Nothing is posted.
+
+**Verify:** None.
+
+### Log (2026-12-15, `feat(tooling): add the ticket-questions and ticket-ship skills and the result contract for runner sessions`)
+- Shipped:
+  - `scripts/agents/result.ts`:
+    - `resultSchema(step)`: `needs_human` needs a comment, and a finished ship needs a single-line `prTitle` and a `prBody`. Every `screenshot:<file>` placeholder must name a listed screenshot. Screenshots must be `.png` files directly in `.agent-screenshots/`, so a session can't make the runner upload other files.
+    - `screenshotRefs(markdown)` and `resultJsonSchema(step)`, which offers the PR fields only to ship.
+    - 25 tests.
+  - `scripts/agents/contract.md`, with `{{issue}}`, `{{owner}}` and `{{plan}}` placeholders.
+  - The `ticket-questions` and `ticket-ship` skills, plus one line each in `implementation-plan` (step 1) and `implementation-phase`.
+  - `.agent-screenshots/` in `.gitignore`, so screenshots stay out of ticket commits and don't trip ship's clean-tree check.
+- Differs from plan:
+  - `resultJsonSchema` drops the `$schema` key that `z.toJSONSchema` adds. With that key, `claude -p` silently ignores `--json-schema`: the session gets no StructuredOutput tool, and the result has no `structured_output`. Found when the first manual run ended in prose. Probed: `pattern` and `additionalProperties` are fine.
+  - Agents no longer stop their own servers. In the manual run the agent started them with `&` in background Bash calls, didn't keep the PIDs, and finally tried `lsof` on the port (`lsof` isn't installed). Both servers outlived the session. The contract now says to leave the servers and browser running, because the runner stops them after every step (added to phase 5).
+  - The contract says not to read `.env` files: the run tried twice, and the deny rules refused both.
+- Checked:
+  - `psql service=sinwy_rw` from a headless `--permission-mode auto` session: refused, listed in `permission_denials`, and the session went on. Whether an `allow` in the worktree's `settings.local.json` overrides the project's `ask` is unchecked: that probe was refused in this (auto-mode) session.
+  - Manual `claude -p "/ticket-questions 111"` with the filled contract and schema in a slot-1 worktree:
+    - Run 1, with `$schema` in the schema: 94 turns, 5.8 min, $1.74, and no structured output.
+    - Run 2: 117 turns, 8.4 min, $2.70. It returned a valid `needs_human` with two decisions (where to mark a photo as decorative; whether Hero backgrounds are in scope), each with options and a recommendation. It embedded two screenshots of seeded org `seed-cb82f6e4` (the photo panel's empty description, and the publish dialog without a description warning). It took four screenshots and listed only two. Nothing was posted.
+    - Not rerun with the final contract text (runner-side server stop, no `.env` reads).
+  - The run's one `rate_limit_event`: `rate_limit_info` has `status: "allowed"`, `resetsAt` (epoch seconds), `rateLimitType: "five_hour"`, `overageStatus` and `isUsingOverage`.
+  - `bun run verify` exited 0: 1122 + 458 + 84 tests.
