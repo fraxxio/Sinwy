@@ -100,3 +100,46 @@ describe("uploadScreenshot", () => {
 		});
 	});
 });
+
+describe("deleteBranch", () => {
+	const remote = (tip: string | undefined, deleteStatus?: number) =>
+		fakeGh(({ args }) => {
+			const [, , method] = args;
+			if (method === "GET") {
+				return tip === undefined
+					? notFound()
+					: JSON.stringify({ object: { sha: tip } });
+			}
+			if (method === "DELETE") {
+				if (deleteStatus) throw new GhError("gone", deleteStatus);
+				return "";
+			}
+			throw new Error(`unexpected ${args.join(" ")}`);
+		});
+
+	test("deletes the branch only while its tip is the expected sha", async () => {
+		const ok = remote("abc");
+		expect(await createGithub(ok.gh).deleteBranch("1-a", "abc")).toBe(
+			"deleted",
+		);
+		expect(ok.calls.at(-1)?.args.slice(2, 4)).toEqual([
+			"DELETE",
+			"repos/{owner}/{repo}/git/refs/heads/1-a",
+		]);
+
+		const moved = remote("def");
+		expect(await createGithub(moved.gh).deleteBranch("1-a", "abc")).toBe(
+			"moved",
+		);
+		expect(moved.calls.some((c) => c.args[2] === "DELETE")).toBe(false);
+	});
+
+	test.each([
+		[undefined, undefined],
+		["abc", 404],
+		["abc", 422],
+	])("a missing branch (tip %p, delete %p) counts as gone", async (tip, status) => {
+		const { gh } = remote(tip, status);
+		expect(await createGithub(gh).deleteBranch("1-a", "abc")).toBe("gone");
+	});
+});

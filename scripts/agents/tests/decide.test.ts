@@ -298,6 +298,25 @@ describe("states", () => {
 		expect(result.of(7)).toMatchObject({ kind: "release", slot: 1 });
 		expect(result.of(8)).toEqual({ kind: "running", slot: 2 });
 	});
+
+	test("a ticket closed while its session runs is stopped, and its slot is freed once the session ends", () => {
+		const closed = ticket(1, [label.building], { state: "closed" });
+		const running = run([closed], [{ slot: 1, issue: 1, busy: true }]);
+		expect(running.of(1)).toEqual({ kind: "stop", slot: 1, reason: "closed" });
+		expect(running.exit).toBe(false);
+		expect(run([closed], [{ slot: 1, issue: 1, busy: false }]).of(1)).toEqual({
+			kind: "release",
+			slot: 1,
+			reason: "closed",
+		});
+	});
+
+	test("a reopened issue with agent:pr-open stays finished", () => {
+		expect(run([ticket(1, [label.prOpen])]).of(1)).toEqual({
+			kind: "finished",
+			reason: label.prOpen,
+		});
+	});
 });
 
 describe("labelChange", () => {

@@ -13,7 +13,7 @@ Run a phase with the `implementation-phase` skill. Finished phases and their log
 | 3 | Ticket skills and the unattended contract | 2 | done | `feat(tooling): add the ticket-questions and ticket-ship skills and the result contract for runner sessions` |
 | 4 | Runner core: GitHub and decisions | 3 | done | `feat(tooling): add the agent runner's GitHub adapter and the ticket decision logic, with a dry run` |
 | 5 | Runner sessions, slots and loop | 4 | done | `feat(tooling): run the agent runner loop with claude sessions, slot leases, usage-limit pauses and resume` |
-| 6 | Ticket cleanup | 5 | todo | |
+| 6 | Ticket cleanup | 5 | done | `feat(tooling): add the agent runner's cleanup sweep for finished, closed and abandoned tickets` |
 | 7 | Trial run on a test parent | 6 | todo | |
 | 8 | Review, docs and cleanup | 7 | todo | |
 
@@ -78,15 +78,20 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 - **Runner loop (phase 5):**
   - `tick()` in `runner.ts` loads tickets, then `tickPlan` (`loop.ts`) gives `resume`, `abandon` and the `decide` result. All state changes go through `serial()`, and nested `serial` calls deadlock. Sessions run outside it. See the phase 5 log.
   - `.agent-runs/state.json` (`state.ts`): `tickets[N]` holds `worktree`, `branch`, `base`, `adopted` (found, not made), `pr` and `session`, plus `slots` (`{ slot, issue }`) and `pausedUntil`. A lease is busy iff its ticket has a `session`. Logs are in `.agent-runs/<N>/`: `<ts>-<step>[-resume].jsonl` and `<ts>-slot-<up|stop|down>.log`.
-  - Already there for phase 6: `github.getIssue(n)` (state and labels), `removeWorktree(path)` behind the pure `removalRefusal`, `listWorktrees()`, and `bun run scripts/agents/slot.ts stop <n>`.
-  - Verified against GitHub: `ensureLabels` (the labels now exist), `changeLabels`, `postComment`, `uploadScreenshot` (`agent-assets` now exists) and `getIssue`. Not yet run for real: `git push` and `createPr`.
+  - Verified against GitHub: `ensureLabels` (the labels now exist), `changeLabels`, `postComment`, `uploadScreenshot` (`agent-assets` now exists), `getIssue`, `getPr` and `remoteBranchTip`. Not yet run for real: `git push`, `createPr` and `deleteBranch`.
   - A questions step on #129 took 3.3 min, 31 turns and $0.61, on the user's default model (`claude-sonnet-4-6`). `slot:up` took 2 s.
   - Ctrl+C mid-session, resume, the usage-limit pause and the 3-hour limit are untested; phase 7's restart check covers resume.
+- **Cleanup (phase 6):**
+  - The sweep (`planCleanup` in `cleanup.ts`, applied by `sweep` in `runner.ts`) runs at the end of every tick, after the decisions, and through `bun run agents --cleanup-only` (no parent). The runner exits while merged tickets are still uncleaned, so merged PRs are cleaned by the next start or `--cleanup-only`.
+  - A closed ticket's live session is aborted through its own controller. The next tick (woken at once) drops the session and frees the slot, and only then does the sweep remove the worktree.
+  - A branch counts as having no work when it has nothing beyond `origin/master` and the ticket's recorded `base`. Branches are deleted with `update-ref -d <ref> <tip>`. Protected: `master`, the run's `--base`, every recorded base and the main checkout's branch.
+  - Untested for real: the stop of a live session, the worktree removal when a PR opens, and the merged-PR branch rules. Phase 7's E, A and B cover them. E's worktree may be dirty when it's stopped mid-step, and is then kept and reported.
+  - `.agent-runs/runner.pid` holds the running runner's pid, so a second runner or `--cleanup-only` refuses to start. See the phase 6 log.
   - **Screenshots show seeded emails, which are built from the owner's address** (`seedScenario`'s `emailBase`: `<local>+seed-<runId>-<label>@<domain>`). #129's comment already shows one. Ask the user how to fix it before phase 7 posts more.
   - Waiting on the runner from a Claude session: foreground `sleep` is blocked, and background shells can't see host PIDs (`kill -0` and `/proc/<pid>` fail). Wait in a background loop on the console file, and match the runner's line for the outcome, not bare words like `failed` (the labels line has `agent:failed`).
   - **`origin/master` has none of the runner's commits** (they're on the local, unpushed `agent-runner` branch), so a worktree branched from it has no `ticket-questions` or `ticket-ship` skill and no contract. Use `--base agent-runner` until they're merged. PRs still target `master`, so a PR from that base carries all of `agent-runner`. Ask again before phase 7 opens PRs from it.
 - **Runner sessions (phase 3):** the contract is `scripts/agents/contract.md`; the result schema is `resultSchema(step)` in `scripts/agents/result.ts`.
-- **Trial tickets:** parent #128 "Agent runner trial" has sub-issue #129 (an empty-invoices copy change), now at `agent:needs-human`, with worktree `../Sinwy-worktrees/129-account-billing-reword-the-empty-no-invo` and its state entry. Phase 6 can use #129 for its cleanup check, and phase 7 can reuse #128 as its parent.
+- **Trial tickets:** parent #128 "Agent runner trial" has one sub-issue, #129, now closed as not planned and fully cleaned up (no worktree, branch, labels or state entry; `.agent-runs/state.json` is empty). Phase 7 can reuse #128 as its parent and add the five tickets under it.
 - **Repo and tools:**
   - The `.claude/skills/*` symlinks are committed, so worktrees get the skills.
   - `.claude/settings.local.json` is in the repo's `.gitignore`. Worktrees branched before phase 2's commit don't ignore it.
@@ -99,76 +104,16 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 
 ---
 
-## Phase 6: Ticket cleanup
-
-**Goal:** a ticket that is finished, closed or abandoned leaves nothing behind except what's worth keeping, and every kept leftover is reported with its reason. Default 11 is the policy.
-
-**Files:**
-- New: `scripts/agents/cleanup.ts`. A pure `planCleanup(facts)` that returns actions and kept items, plus the code that applies them.
-- Edit:
-  - `scripts/agents/runner.ts`: `parseArgs` (add `--cleanup-only`), the `tick()` loop (sweep at start and on every tick; exit rule), `releaseSlot`, and the Ctrl+C path.
-  - `scripts/agents/loop.ts`: `tickPlan`. A live session on a stopped ticket currently stays `running`, so a stop goes here or in `decide`.
-  - `scripts/agents/decide.ts`: `decide`, `stopReason`, `exclusiveLabels`.
-  - `scripts/agents/github.ts`: `getIssue` exists; add `getPr` and `deleteBranch`.
-  - `scripts/agents/worktrees.ts`: `removeWorktree`, `removalRefusal` and `listWorktrees` exist; add branch facts (tip, checked out where, commits beyond `origin/master`) and prune.
-  - `scripts/agents/state.ts`: drop a ticket's entry.
-- Read: `scripts/agents/claude.ts` (`runSession` aborts on a signal; the runner has one controller for all sessions, so a per-ticket stop needs its own).
-
-**Steps:**
-- **When:** the sweep runs at start and on every tick. `--cleanup-only` sweeps once and exits without starting sessions, and `--dry-run` prints the cleanup actions as well. The runner exits once only open PRs are left, so the next `bun run agents <parent>` or `--cleanup-only` cleans up merged tickets.
-- **Which tickets:** every ticket in `state.json`, not only the parent's current sub-issues. Fetch each one's issue state and PR state directly, so that a ticket unlinked from the parent still gets cleaned up.
-- **GitHub:** add `getIssue(n)`, `getPr(n)` (state, `merged`, head sha) and `deleteBranch(name)`. `deleteBranch` treats 404/422 as already gone and checks first that the remote tip equals the merged PR's head.
-- **Cases:**
-
-  | Case | Action |
-  | --- | --- |
-  | Closed, or PR merged, while its session runs | Stop the session, stop the slot's servers and browser, run `slot:down`, then clean up as below. `decide` returns a stop instead of `running`. |
-  | PR open, worktree clean | Remove the worktree and keep the branch (default 4). |
-  | Closed or merged, worktree clean | Close the worktree's playwright-cli sessions (from the worktree), `git worktree remove`, `git worktree prune`. |
-  | Worktree dirty | Keep it and report it. The branch is kept too. |
-  | PR merged, local tip equals the PR head | `git branch -D` and delete the remote branch. |
-  | Local tip has commits that aren't in the merged PR | Keep the branch and report it. |
-  | Closed with no PR, branch has nothing beyond `origin/master` | Delete the local branch. |
-  | Closed with unmerged work (closed as not planned, or PR closed unmerged) | Remove a clean worktree, keep the branch and report it. |
-  | PR merged, issue still open | Clean up the branch and worktree, leave the issue and its labels, and report it. |
-  | Open PR on a closed issue, or PR closed unmerged on an open issue | Report only. |
-  | Branch checked out somewhere else (for example the main checkout) | Keep it and report it. |
-  | `agent:skip` added mid-flight | `decide` already frees the slot. Keep the worktree for the user and report it. |
-  | Open ticket with `agent:failed` | Keep everything for debugging until the ticket closes. |
-  | Worktree folder deleted by hand | `git worktree prune`, then apply the branch rules. |
-  | Lease for a closed issue, an issue not in `state.json` or a worktree that's gone | `slot:down` and drop the lease. |
-  | Reopened issue | Nothing. The outcome labels keep it from being picked up again. |
-  | Ctrl+C | Nothing. The next start resumes. |
-
-- **Labels:** on a closed issue, remove the transient labels and keep `agent:pr-open`, `agent:failed` and `agent:skip`.
-- **Logs and state:** delete `.agent-runs/<issue>/` and the ticket's state entry only when the sweep keeps nothing else for it.
-- **Guards:**
-  - Never the main checkout, `master`, the base branch or anything not recorded in `state.json`.
-  - No `--force` on any git command.
-- **Console:** one line per action. Kept leftovers are listed at start, at exit and when a new one appears, not on every tick.
-
-**Tests that matter:**
-- `planCleanup` never removes the main checkout, a dirty worktree or anything not in `state.json`.
-- It never deletes a branch whose tip differs from its merged PR's head, or that has commits beyond `origin/master` and no merged PR.
-- A ticket closed while its session runs gets a stop and its slot is freed.
-- A reopened issue with `agent:pr-open` stays finished.
-- Running the plan on the state after applying it gives no actions (the sweep is idempotent).
-- `--dry-run` changes nothing.
-
-**Done when:**
-- Closing phase 5's test ticket and rerunning removes its worktree, branch, lease, logs, state entry and transient labels.
-- A dirty test worktree is kept and reported.
-- A second `--cleanup-only` changes nothing.
-
-**Verify:** None.
-
----
-
 ## Phase 7: Trial run on a test parent
 
 **Goal:** the full flow works end to end, in parallel, on real tickets.
 
-**Files:** `scripts/agents/*` from phases 4–5; fixes go where the trial shows.
+**Files:** fixes go where the trial shows.
+- `scripts/agents/runner.ts`: `tick`, `sweep`, `startStep`, `launch`, `stopSession`, `sessionEnded`, `finishStep` and `writeTransition` (push and PR).
+- `scripts/agents/cleanup.ts`: `planCleanup` (what is removed or kept), `gatherFacts` and `applyCleanup`.
+- `scripts/agents/decide.ts` (`decide`, `transition`), `loop.ts` (`tickPlan`), `github.ts` (`createPr`, `deleteBranch`, `listTickets`), `worktrees.ts` and `claude.ts` (`parseSession`).
+- `scripts/agents/contract.md`, `.agents/skills/ticket-questions/` and `.agents/skills/ticket-ship/` for what the sessions do.
+- Tests in `scripts/agents/tests/`. Runner logs in `.agent-runs/<issue>/`.
 
 **Steps:**
 - **Set-up:** with the user's OK, create a parent "Agent runner trial" with five sub-issues:

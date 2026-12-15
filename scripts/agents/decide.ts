@@ -107,6 +107,7 @@ export type TicketDecision =
 	| { kind: "finished"; reason: string }
 	| { kind: "wait"; reason: string }
 	| { kind: "running"; slot: number }
+	| { kind: "stop"; slot: number; reason: string }
 	| { kind: "start"; slot: number; step: Step; resumed: boolean }
 	| { kind: "release"; slot: number; reason: string };
 
@@ -141,7 +142,11 @@ const classify = (
 	ticket: Ticket,
 	lease: Lease | undefined,
 ): TicketDecision | Candidate => {
-	if (lease?.busy) return { kind: "running", slot: lease.slot };
+	if (lease?.busy) {
+		return ticket.state === "closed"
+			? { kind: "stop", slot: lease.slot, reason: "closed" }
+			: { kind: "running", slot: lease.slot };
+	}
 
 	const stop = stopReason(ticket);
 	if (lease) {

@@ -317,3 +317,89 @@ Polar webhooks are simulated.
   - **The screenshot shows a seeded user's email, `<owner's local part>+seed-…`, because seed emails are built from the owner's address** (`seedScenario`'s `emailBase`). The repo is public. Reported to the user.
   - Not checked: Ctrl+C during a session and its resume, a real usage-limit stop, the step time limit, and the push and PR (ship) path.
   - `bun run verify` exited 0: 1122 + 458 + 162 tests.
+
+## Phase 6: Ticket cleanup
+
+**Goal:** a ticket that is finished, closed or abandoned leaves nothing behind except what's worth keeping, and every kept leftover is reported with its reason. Default 11 is the policy.
+
+**Files:**
+- New: `scripts/agents/cleanup.ts`. A pure `planCleanup(facts)` that returns actions and kept items, plus the code that applies them.
+- Edit:
+  - `scripts/agents/runner.ts`: `parseArgs` (add `--cleanup-only`), the `tick()` loop (sweep at start and on every tick; exit rule), `releaseSlot`, and the Ctrl+C path.
+  - `scripts/agents/loop.ts`: `tickPlan`. A live session on a stopped ticket currently stays `running`, so a stop goes here or in `decide`.
+  - `scripts/agents/decide.ts`: `decide`, `stopReason`, `exclusiveLabels`.
+  - `scripts/agents/github.ts`: `getIssue` exists; add `getPr` and `deleteBranch`.
+  - `scripts/agents/worktrees.ts`: `removeWorktree`, `removalRefusal` and `listWorktrees` exist; add branch facts (tip, checked out where, commits beyond `origin/master`) and prune.
+  - `scripts/agents/state.ts`: drop a ticket's entry.
+- Read: `scripts/agents/claude.ts` (`runSession` aborts on a signal; the runner has one controller for all sessions, so a per-ticket stop needs its own).
+
+**Steps:**
+- **When:** the sweep runs at start and on every tick. `--cleanup-only` sweeps once and exits without starting sessions, and `--dry-run` prints the cleanup actions as well. The runner exits once only open PRs are left, so the next `bun run agents <parent>` or `--cleanup-only` cleans up merged tickets.
+- **Which tickets:** every ticket in `state.json`, not only the parent's current sub-issues. Fetch each one's issue state and PR state directly, so that a ticket unlinked from the parent still gets cleaned up.
+- **GitHub:** add `getIssue(n)`, `getPr(n)` (state, `merged`, head sha) and `deleteBranch(name)`. `deleteBranch` treats 404/422 as already gone and checks first that the remote tip equals the merged PR's head.
+- **Cases:**
+
+  | Case | Action |
+  | --- | --- |
+  | Closed, or PR merged, while its session runs | Stop the session, stop the slot's servers and browser, run `slot:down`, then clean up as below. `decide` returns a stop instead of `running`. |
+  | PR open, worktree clean | Remove the worktree and keep the branch (default 4). |
+  | Closed or merged, worktree clean | Close the worktree's playwright-cli sessions (from the worktree), `git worktree remove`, `git worktree prune`. |
+  | Worktree dirty | Keep it and report it. The branch is kept too. |
+  | PR merged, local tip equals the PR head | `git branch -D` and delete the remote branch. |
+  | Local tip has commits that aren't in the merged PR | Keep the branch and report it. |
+  | Closed with no PR, branch has nothing beyond `origin/master` | Delete the local branch. |
+  | Closed with unmerged work (closed as not planned, or PR closed unmerged) | Remove a clean worktree, keep the branch and report it. |
+  | PR merged, issue still open | Clean up the branch and worktree, leave the issue and its labels, and report it. |
+  | Open PR on a closed issue, or PR closed unmerged on an open issue | Report only. |
+  | Branch checked out somewhere else (for example the main checkout) | Keep it and report it. |
+  | `agent:skip` added mid-flight | `decide` already frees the slot. Keep the worktree for the user and report it. |
+  | Open ticket with `agent:failed` | Keep everything for debugging until the ticket closes. |
+  | Worktree folder deleted by hand | `git worktree prune`, then apply the branch rules. |
+  | Lease for a closed issue, an issue not in `state.json` or a worktree that's gone | `slot:down` and drop the lease. |
+  | Reopened issue | Nothing. The outcome labels keep it from being picked up again. |
+  | Ctrl+C | Nothing. The next start resumes. |
+
+- **Labels:** on a closed issue, remove the transient labels and keep `agent:pr-open`, `agent:failed` and `agent:skip`.
+- **Logs and state:** delete `.agent-runs/<issue>/` and the ticket's state entry only when the sweep keeps nothing else for it.
+- **Guards:**
+  - Never the main checkout, `master`, the base branch or anything not recorded in `state.json`.
+  - No `--force` on any git command.
+- **Console:** one line per action. Kept leftovers are listed at start, at exit and when a new one appears, not on every tick.
+
+**Tests that matter:**
+- `planCleanup` never removes the main checkout, a dirty worktree or anything not in `state.json`.
+- It never deletes a branch whose tip differs from its merged PR's head, or that has commits beyond `origin/master` and no merged PR.
+- A ticket closed while its session runs gets a stop and its slot is freed.
+- A reopened issue with `agent:pr-open` stays finished.
+- Running the plan on the state after applying it gives no actions (the sweep is idempotent).
+- `--dry-run` changes nothing.
+
+**Done when:**
+- Closing phase 5's test ticket and rerunning removes its worktree, branch, lease, logs, state entry and transient labels.
+- A dirty test worktree is kept and reported.
+- A second `--cleanup-only` changes nothing.
+
+**Verify:** None.
+
+### Log (2026-12-15, `feat(tooling): add the agent runner's cleanup sweep for finished, closed and abandoned tickets`)
+- Shipped:
+  - `scripts/agents/cleanup.ts`: pure `planCleanup(facts)` returning ordered actions (stop, drop-session, release, remove-worktree, forget-worktree, delete-branch, delete-remote-branch, remove-labels, forget) and kept items with reasons; `gatherFacts` (issue and PR state fetched per `state.json` entry, reusing the tick's sub-issue data; local tip, where it's checked out, commits beyond the bases; remote tip only for done tickets); `applyCleanup`, which skips a ticket's remaining actions after one fails.
+  - `runner.ts`: the sweep runs at the end of every tick; `--cleanup-only` (no parent needed) sweeps once and exits; `--dry-run` also prints the cleanup plan; kept items are printed when new and listed at exit; per-ticket `AbortController`s so one session can be stopped; a freed slot wakes the loop at once instead of after the 60 s poll; a pid lock at `.agent-runs/runner.pid`.
+  - `decide.ts`: a busy lease on a closed ticket gives `stop` instead of `running`.
+  - `github.ts`: `getPr`, `remoteBranchTip`, `deleteBranch(name, expectedSha)` (`gone` on 404/422, `moved` when the tip differs, and then nothing is deleted).
+  - `worktrees.ts`: `worktreeList` (path and branch), `canonicalPath`, `worktreeStatus`, `branchTip`, `commitsBeyond`, `deleteLocalBranch`, `fetchMaster`, `currentBranch`; `removeWorktree` also handles a folder deleted by hand.
+  - 26 new tests (`cleanup`, `decide`, `github`).
+- Differs from plan:
+  - "Nothing beyond `origin/master`" is checked against `origin/master` and the ticket's recorded base. Otherwise every ticket branched with `--base agent-runner` would count the base's own commits and never be deleted.
+  - A local branch is deleted with `git update-ref -d refs/heads/<b> <tip>`, not `git branch -D`. It only deletes while the tip is still the checked one and uses no force flag.
+  - `git worktree remove` on a missing folder drops it from git's list, so the sweep doesn't run a repo-wide `git worktree prune`, which would also touch worktrees the runner didn't make. A missing folder git doesn't know is just dropped from the state.
+  - Adopted worktrees (found, not made) and their branches are kept and reported. A remote branch is deleted only when its tip is the merged PR's head, whatever the local branch.
+  - A closed ticket's live session is stopped from both `decide` (listed tickets) and the sweep (tickets no longer under the parent). The next tick drops the session, and `decide` or the sweep frees the slot before the worktree goes.
+  - An open ticket whose worktree folder is gone also loses its lease, and the worktree is dropped from the state; the next step re-creates it from the branch.
+  - The pid lock wasn't in the plan. It stops a `--cleanup-only` from running next to a live runner, which would free its slots and write `state.json` at the same time.
+  - `state.ts` wasn't changed. The forget action deletes the entry itself.
+- Checked:
+  - On #129 (closed as not planned) with a fake slot 3 lease and an untracked file in its worktree: `--cleanup-only --dry-run` printed the plan and left `state.json` unchanged (same md5). `bun run agents 128 --base agent-runner` freed slot 3 (`slot:down` ran), removed `agent:needs-human`, kept the dirty worktree and its branch with the reason, listed it at exit and removed the pid file. After the file was deleted, `--cleanup-only` removed the worktree (closing its playwright-cli sessions first), deleted the branch, logs and state entry. A second `--cleanup-only` changed nothing. With the pid of a live process in the lock, the runner refused to start.
+  - `getPr` (merged PR #127) and `remoteBranchTip` (master, a missing branch) were checked read-only against GitHub.
+  - Not checked for real: stopping a live session when its issue closes, `deleteBranch` on GitHub, removing the worktree when a PR opens, and the merged-PR branch rules. Phase 7 covers them.
+  - `bun run verify` exited 0: 1122 + 458 + 188 tests.

@@ -55,6 +55,22 @@ const commentSchema = z.object({
 	created_at: z.string(),
 });
 
+const prSchema = z.object({
+	number: z.number(),
+	state: z.enum(["open", "closed"]),
+	merged: z.boolean(),
+	head: z.object({ sha: z.string() }),
+});
+
+export type PrFacts = {
+	number: number;
+	state: "open" | "closed";
+	merged: boolean;
+	headSha: string;
+};
+
+const refSchema = z.object({ object: z.object({ sha: z.string() }) });
+
 const lines = (output: string) =>
 	output
 		.split("\n")
@@ -124,6 +140,18 @@ export const createGithub = (gh: Gh = ghCli) => {
 		return assetsReady;
 	};
 
+	/** The branch's tip on GitHub, or undefined when it doesn't exist there. */
+	const remoteBranchTip = async (branch: string) => {
+		try {
+			return refSchema.parse(
+				JSON.parse(await api("GET", `${repo}/git/ref/heads/${branch}`)),
+			).object.sha;
+		} catch (error) {
+			if (isNotFound(error)) return undefined;
+			throw error;
+		}
+	};
+
 	return {
 		currentUser: async () =>
 			(await gh(["api", "user", "--jq", ".login"])).trim(),
@@ -168,6 +196,42 @@ export const createGithub = (gh: Gh = ghCli) => {
 				state: parsed.state,
 				labels: parsed.labels.map((l) => l.name),
 			};
+		},
+
+		getPr: async (pr: number): Promise<PrFacts> => {
+			const parsed = prSchema.parse(
+				JSON.parse(await api("GET", `${repo}/pulls/${pr}`)),
+			);
+			return {
+				number: parsed.number,
+				state: parsed.state,
+				merged: parsed.merged,
+				headSha: parsed.head.sha,
+			};
+		},
+
+		remoteBranchTip,
+
+		/** Deletes the branch on GitHub only while its tip is `expectedSha`. */
+		deleteBranch: async (
+			branch: string,
+			expectedSha: string,
+		): Promise<"deleted" | "gone" | "moved"> => {
+			const tip = await remoteBranchTip(branch);
+			if (tip === undefined) return "gone";
+			if (tip !== expectedSha) return "moved";
+			try {
+				await api("DELETE", `${repo}/git/refs/heads/${branch}`);
+				return "deleted";
+			} catch (error) {
+				if (
+					error instanceof GhError &&
+					(error.status === 404 || error.status === 422)
+				) {
+					return "gone";
+				}
+				throw error;
+			}
 		},
 
 		listComments: async (issue: number) =>

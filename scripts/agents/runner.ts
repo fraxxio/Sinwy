@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
 	parseLines,
@@ -9,6 +10,13 @@ import {
 	type SessionRun,
 	sessionArgs,
 } from "./claude";
+import {
+	applyCleanup,
+	describeAction,
+	gatherFacts,
+	type Kept,
+	planCleanup,
+} from "./cleanup";
 import {
 	type Decision,
 	label,
@@ -27,16 +35,20 @@ import type { Step, StepResult } from "./result";
 import {
 	loadState,
 	type RunnerState,
+	runsDir,
 	saveState,
 	ticketRunsDir,
 	ticketState,
 } from "./state";
 import {
 	createWorktree,
+	currentBranch,
 	defaultBase,
+	fetchMaster,
 	findWorktree,
 	readPlan,
 	repoRoot,
+	worktreesRoot,
 } from "./worktrees";
 
 const pollMs = 60_000;
@@ -54,6 +66,8 @@ const describe = (decision: TicketDecision) => {
 			return `wait: ${decision.reason}`;
 		case "running":
 			return `running in slot ${decision.slot}`;
+		case "stop":
+			return `stop the session in slot ${decision.slot}: ${decision.reason}`;
 		case "start":
 			return `${decision.resumed ? "resume" : "start"} ${decision.step} in slot ${decision.slot}`;
 		case "release":
@@ -110,19 +124,59 @@ const parseArgs = (args: string[]) => {
 			(arg, i) => /^\d+$/.test(arg) && (baseIndex < 0 || i !== baseIndex + 1),
 		),
 	);
-	return { parent, base, dryRun: args.includes("--dry-run") };
+	return {
+		parent,
+		base,
+		dryRun: args.includes("--dry-run"),
+		cleanupOnly: args.includes("--cleanup-only"),
+	};
 };
 
-const { parent, base, dryRun } = parseArgs(process.argv.slice(2));
-if (!parent) {
+const { parent, base, dryRun, cleanupOnly } = parseArgs(process.argv.slice(2));
+if (!parent && !cleanupOnly) {
 	console.error(
-		"Usage: bun run agents <parent issue> [--dry-run] [--base <ref>]",
+		"Usage: bun run agents <parent issue> [--dry-run] [--base <ref>] | bun run agents --cleanup-only [--dry-run]",
 	);
 	process.exit(1);
 }
 
 const github = createGithub();
 const state: RunnerState = await loadState();
+const mainCheckout = await realpath(repoRoot);
+const protectedBranches = [
+	...new Set([
+		"master",
+		base,
+		await currentBranch(),
+		...Object.values(state.tickets).flatMap((entry) =>
+			entry.base ? [entry.base] : [],
+		),
+	]),
+];
+
+let fetched: Promise<void> | undefined;
+const fetchMasterOnce = () => {
+	fetched ??= dryRun
+		? Promise.resolve()
+		: fetchMaster().then(
+				() => undefined,
+				(error) => say(`Couldn't fetch origin/master: ${message(error)}`),
+			);
+	return fetched;
+};
+
+const cleanupFacts = (tickets: Ticket[], live: ReadonlySet<number>) =>
+	gatherFacts({
+		github,
+		state,
+		live,
+		listed: new Map(tickets.map((ticket) => [ticket.number, ticket])),
+		mainCheckout,
+		worktreesRoot,
+		protectedBranches,
+		beforeCounting: fetchMasterOnce,
+		say,
+	});
 
 const loadTickets = async (): Promise<Ticket[]> =>
 	Promise.all(
@@ -144,21 +198,50 @@ const printDecision = (decision: Decision) => {
 };
 
 if (dryRun) {
-	const plan = tickPlan({
-		tickets: await loadTickets(),
-		state,
-		live: new Set(),
-		now: Date.now(),
-	});
-	printDecision(plan.decision);
-	for (const issue of plan.resume) console.log(`#${issue} resume its session`);
-	for (const issue of plan.abandon) {
-		console.log(`#${issue} abandon its stopped session`);
+	const tickets = cleanupOnly ? [] : await loadTickets();
+	if (!cleanupOnly) {
+		const plan = tickPlan({ tickets, state, live: new Set(), now: Date.now() });
+		printDecision(plan.decision);
+		for (const issue of plan.resume) {
+			console.log(`#${issue} resume its session`);
+		}
+		for (const issue of plan.abandon) {
+			console.log(`#${issue} abandon its stopped session`);
+		}
+	}
+	const cleanup = planCleanup(await cleanupFacts(tickets, new Set()));
+	for (const action of cleanup.actions) {
+		console.log(`#${action.issue} cleanup: ${describeAction(action)}`);
+	}
+	for (const { issue, text } of cleanup.kept) {
+		console.log(`#${issue} cleanup keeps ${text}`);
 	}
 	process.exit(0);
 }
 
-const owner = await github.currentUser();
+const lockFile = join(runsDir, "runner.pid");
+const isAlive = (pid: number) => {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "EPERM";
+	}
+};
+const holder = Number(
+	(await readFile(lockFile, "utf8").catch(() => "")).trim(),
+);
+if (holder && holder !== process.pid && isAlive(holder)) {
+	console.error(
+		`Another agent runner is running (pid ${holder}); stop it first.`,
+	);
+	process.exit(1);
+}
+await mkdir(runsDir, { recursive: true });
+await writeFile(lockFile, `${process.pid}\n`);
+process.on("exit", () => rmSync(lockFile, { force: true }));
+
+const owner = cleanupOnly ? "" : await github.currentUser();
 const contractTemplate = await readFile(
 	join(import.meta.dir, "contract.md"),
 	"utf8",
@@ -169,8 +252,10 @@ const fillContract = (issue: number) =>
 		.replaceAll("{{owner}}", owner)
 		.replaceAll("{{plan}}", planPath(issue));
 
-const created = await github.ensureLabels();
-if (created.length > 0) say(`Created labels: ${created.join(", ")}`);
+if (!cleanupOnly) {
+	const created = await github.ensureLabels();
+	if (created.length > 0) say(`Created labels: ${created.join(", ")}`);
+}
 
 const save = () => saveState(state);
 
@@ -186,8 +271,17 @@ const serial = <T>(action: () => Promise<T>) => {
 };
 
 const live = new Map<number, Promise<void>>();
-const controller = new AbortController();
+const controllers = new Map<number, AbortController>();
 let stopping = false;
+
+const stopSession = (issue: number, reason = "the ticket is done") => {
+	const controller = controllers.get(issue);
+	if (!controller || controller.signal.aborted) return;
+	controller.abort();
+	say(
+		`#${issue} stop the ${state.tickets[issue]?.session?.step ?? ""} session: ${reason}`,
+	);
+};
 
 let pendingWake = false;
 let wakeUp: (() => void) | undefined;
@@ -362,6 +456,8 @@ const sessionEnded = async (issue: number, run: SessionRun) => {
 };
 
 const launch = (issue: number) => {
+	const controller = new AbortController();
+	controllers.set(issue, controller);
 	const runStep = async () => {
 		const prepared = await serial(async () => {
 			const entry = ticketState(state, issue);
@@ -405,6 +501,7 @@ const launch = (issue: number) => {
 			.catch((error) => say(`#${issue} runner error: ${message(error)}`))
 			.finally(() => {
 				live.delete(issue);
+				if (controllers.get(issue) === controller) controllers.delete(issue);
 				wake();
 			}),
 	);
@@ -476,6 +573,36 @@ const show = (issue: number, title: string, text: string) => {
 	say(`#${issue} ${text}${title ? `  (${title})` : ""}`);
 };
 
+const closeBrowsers = (worktree: string) =>
+	exec(["bunx", "playwright-cli", "close-all"], worktree).catch((error) =>
+		say(`Couldn't close the browsers of ${worktree}: ${message(error)}`),
+	);
+
+const reported = new Set<string>();
+let kept: Kept[] = [];
+const sweep = async (tickets: Ticket[]) => {
+	const planned = planCleanup(
+		await cleanupFacts(tickets, new Set(live.keys())),
+	);
+	await applyCleanup(planned.actions, {
+		github,
+		state,
+		save,
+		releaseSlot,
+		stopSession,
+		closeBrowsers,
+		protectedBranches,
+		say,
+	});
+	kept = planned.kept;
+	for (const { issue, text } of kept) {
+		const line = `#${issue} kept ${text}`;
+		if (reported.has(line)) continue;
+		reported.add(line);
+		say(line);
+	}
+};
+
 const tick = async () => {
 	const tickets = await loadTickets();
 	const now = Date.now();
@@ -502,14 +629,21 @@ const tick = async () => {
 
 	const byNumber = new Map(tickets.map((ticket) => [ticket.number, ticket]));
 	for (const { issue, title, decision } of plan.decision.tickets) {
-		if (decision.kind !== "running") show(issue, title, describe(decision));
-		if (decision.kind === "release") {
+		if (decision.kind !== "running" && decision.kind !== "stop") {
+			show(issue, title, describe(decision));
+		}
+		if (decision.kind === "stop") {
+			stopSession(issue, `the issue is ${decision.reason}`);
+		} else if (decision.kind === "release") {
 			await releaseSlot(issue, decision.slot);
+			// The next tick decides on the freed slot without waiting for the poll
+			wake();
 		} else if (decision.kind === "start") {
 			const ticket = byNumber.get(issue);
 			if (ticket) await startStep(ticket, decision);
 		}
 	}
+	await sweep(tickets);
 	return plan.decision.exit && live.size === 0;
 };
 
@@ -522,11 +656,17 @@ const stop = () => {
 	say(
 		"Stopping the running sessions. Labels are kept, so the next start resumes. Ctrl+C again to quit at once.",
 	);
-	controller.abort();
+	for (const controller of controllers.values()) controller.abort();
 	wake();
 };
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
+
+if (cleanupOnly) {
+	await serial(() => sweep([]));
+	say(kept.length > 0 ? "Cleanup done; the rest is kept." : "Cleanup done.");
+	process.exit(0);
+}
 
 say(`Agent runner for #${parent}, branching from ${base}`);
 while (!stopping) {
@@ -552,6 +692,10 @@ if (stopping) {
 	});
 	say("Stopped.");
 } else {
+	if (kept.length > 0) {
+		say("Kept:");
+		for (const { issue, text } of kept) console.log(`  #${issue} ${text}`);
+	}
 	say("Nothing left to do.");
 }
 process.exit(0);
