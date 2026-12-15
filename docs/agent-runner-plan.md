@@ -9,7 +9,7 @@ Run a phase with the `implementation-phase` skill. Finished phases and their log
 | Phase | Title | Depends on | Status | Commit |
 | --- | --- | --- | --- | --- |
 | 1 | Slot-aware stack | – | done | `feat(web, backend): let the web port, test database and psql service file come from env` |
-| 2 | Slot scripts | 1 | todo | |
+| 2 | Slot scripts | 1 | done | `feat(tooling, backend): add slot:up and slot:down so a worktree runs its own copy of the stack` |
 | 3 | Ticket skills and the unattended contract | 2 | todo | |
 | 4 | Runner core: GitHub and decisions | 3 | todo | |
 | 5 | Runner sessions, slots and loop | 4 | todo | |
@@ -47,11 +47,15 @@ Settled with the product owner. Ask before changing any of them.
 
 Verified facts and gotchas the remaining phases rely on. Don't check them again. Each phase prunes this list when it finishes.
 
-- **Slot env the stack already honours (phase 1):** `WEB_PORT` (Vite, `strictPort`), `POSTGRES_TEST_DB` (must match `^[a-z][a-z0-9_]*_test$`), `PGSERVICEFILE` (`db:agent:setup` writes there, creating the directory), and `WEB_URL`/`BACKEND_URL` in the e2e-test skill docs.
-- **Still shared between slots:** playwright-cli's default session (phase 2 sets `PLAYWRIGHT_CLI_SESSION`), and `~/.pgpass`. `db:agent:setup` rotates the cluster-wide role passwords and rewrites the one `*` line per role, so all slots keep working, but two runs at once could race on the file: `slot:up` runs must not overlap.
+- **Slots (phase 2):**
+  - `bun run slot:up <n> <worktree>` takes about a second with a warm bun cache. `bun run slot:down <n>` keeps the database. The env map is `slotConfig` in `scripts/agents/slots.ts`.
+  - The env reaches only Claude sessions' Bash commands, through `<worktree>/.claude/settings.local.json`. Anything else started for a slot (servers, manual checks) must have the env exported, for example read from that file.
+  - `slot:up` runs are serialised by `~/.config/sinwy/slot-up.lock`, because `~/.pgpass` is shared. The lease is `~/.config/sinwy/slot<n>/lease`.
+  - With the slot env, `dev:seed-scenario` and `dev:simulate-polar-webhook` default to the slot's backend (`PORT`), and `dev:login-as` sets cookies for `WEB_APP_URL`. The seed scenario is `pro-org`, not `pro`. See the phase 2 log.
+- **playwright-cli sessions are per directory:** `list` and `close` from the main checkout don't see a worktree's sessions, so run them from the worktree.
 - **Two Vite instances:** the TanStack devtools bus silently takes a random free port when 4206 is busy, so it needs no slot setting.
-- **NixOS:** `bun` commands that load backend code (tests, servers, `dev:*`) need `libstdc++`. When it's missing (`Could not load the "sharp" module`, then hundreds of "before initialization" test failures), prefix `LD_LIBRARY_PATH="$NIX_LD_LIBRARY_PATH:$LD_LIBRARY_PATH"`. The VS Code session lacked it; check that the runner's child sessions have it.
-- **Already isolated:** `.storage`, `.emails`, `.playwright-cli/`, `.verify.log` and server logs live inside the worktree. `STORAGE_LOCAL_DIR` and `EMAIL_OUTBOX_DIR` resolve against `Sinwy.Backend/`.
+- **NixOS:** `bun` commands that load backend code (tests, servers, `dev:*`) need `libstdc++`. When it's missing (`Could not load the "sharp" module`, then hundreds of "before initialization" test failures), prefix `LD_LIBRARY_PATH="$NIX_LD_LIBRARY_PATH:$LD_LIBRARY_PATH"`. The VS Code session lacked it; check that the runner's child sessions have it. `slot:up` itself doesn't need it.
+- **Already isolated:** `.storage`, `.emails`, `.playwright-cli/` (including `dev:login-as` storage state), `.verify.log` and server logs live inside the worktree. `STORAGE_LOCAL_DIR` and `EMAIL_OUTBOX_DIR` resolve against `Sinwy.Backend/`.
 - **Env overrides win over `.env` files.** Backend `lib/appConfig.ts` and frontend `src/shared/lib/appConfig.ts` load their `.env` files with `dotenv`, which leaves variables that are already set alone. The frontend reads `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` and `BACKEND_URL` from `.env.local`/`.env`, and the vite proxy targets `BACKEND_URL`.
 - **`claude -p` (CLI 2.1.148), probed:**
   - `--json-schema` puts the result in `structured_output`. This works with `--output-format json` and with `stream-json --verbose`, where the last line is `type: "result"`. `stream-json` also emits `rate_limit_event` lines.
@@ -62,9 +66,8 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
   - Whether the `ask` rule for `psql service=sinwy_rw` blocks headless is unknown; phase 3 checks it.
 - **Repo and tools:**
   - The `.claude/skills/*` symlinks are committed, so worktrees get the skills.
-  - `.claude/settings.local.json` is ignored only by the user's global git ignore.
-  - `ss` is the only port-to-PID tool installed (no `lsof` or `fuser`).
-  - Postgres 18 runs in container `postgres-dev`, and `DROP DATABASE … WITH (FORCE)` is available. Slot 0's dev database is `bunapp` (from `.env`).
+  - `.claude/settings.local.json` is in the repo's `.gitignore`. Worktrees branched before phase 2's commit don't ignore it.
+  - Slot 0's dev database is `bunapp` (from `.env`).
 - **GitHub, probed with `gh` (login `fraxxio`, repo `fraxxio/Sinwy`, public):**
   - `issues/<n>/sub_issues` returns sub-issues in the parent's order, 30 per page by default; pass `per_page=100`. #73 has 28.
   - `issues/<n>/dependencies/blocked_by` returns the blockers, and the issue JSON has `issue_dependencies_summary.blocked_by`.
@@ -75,56 +78,6 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 
 ---
 
-## Phase 2: Slot scripts
-
-**Goal:** `bun run slot:up <n> <worktree>` gives a worktree its own ports, databases, browser session and env, and `bun run slot:down <n>` frees them. Two slots run `bun run verify` and the app at the same time.
-
-**Files:** all new except the ones named.
-- `scripts/agents/slots.ts`: pure `slotConfig(n)` returning ports, database names and the env map, plus guards. Tests in `scripts/agents/tests/slots.test.ts` (`test:scripts` runs `bun test ./scripts`; `scripts/tsconfig.json` already includes `**/*.ts`).
-- `scripts/agents/slot.ts`: the CLI.
-- `Sinwy.Backend/scripts/slotDb.ts`: resets a slot database through `appConfig` and `assertLocalDev` (both in `Sinwy.Backend/`; `appConfig.DB_URL` connects to `POSTGRES_DB`, so connect to `postgres` for the drop). Only backend scripts read `.env`.
-- Edit: root `package.json` (scripts next to `db:migrate` and `db:agent:setup`, which `cd Sinwy.Backend` first) and `.gitignore`.
-
-**Steps:**
-- **Slot numbers:** only 1–3 are valid. Slot 0, any other number and the main checkout as the worktree are refused.
-- **The env map:**
-  - `SINWY_SLOT`, `WEB_PORT`, `PORT`.
-  - `WEB_URL`, `WEB_APP_URL` and `BETTER_AUTH_URL`, all set to the web origin.
-  - `BACKEND_URL`, `POSTGRES_DB`, `POSTGRES_TEST_DB`.
-  - `PGSERVICEFILE=~/.config/sinwy/slot<n>/pg_service.conf`, as an absolute path.
-  - `PLAYWRIGHT_CLI_SESSION=slot<n>`.
-  - `STORAGE_LOCAL_DIR=.storage` and `EMAIL_OUTBOX_DIR=.emails`.
-- **`slot:up` steps:**
-  1. Stop whatever listens on the slot's two ports (PIDs from `ss -ltnp`).
-  2. Drop and create `sinwy_slot<n>`. The drop refuses any name that isn't exactly `sinwy_slot<n>`.
-  3. Symlink `Sinwy.Backend/.env` and `Sinwy.WebFrontend/.env.local` from the main checkout.
-  4. `bun install --frozen-lockfile`.
-  5. `db:migrate` and `db:agent:setup` with the slot env.
-  6. Write the env map into `<worktree>/.claude/settings.local.json`, keeping any other keys in that file.
-  7. Record the lease (slot → worktree) in `~/.config/sinwy/slot<n>/lease`.
-- The test database needs no reset; `test/setup.ts` creates and empties it.
-- **`slot:down`:** stops the slot's port listeners, closes browser session `slot<n>` and clears the lease. It keeps the database.
-- Add `.claude/settings.local.json` to the repo's `.gitignore` so an agent's `git add -A` can't commit it.
-
-**Tests that matter:**
-- Slot 0, out-of-range numbers and the main checkout are refused.
-- The database guard refuses every name except the slot's own.
-- The env map has the right ports and names for each slot.
-
-**Done when:**
-- With a worktree on slot 1, `bun run verify` in the main checkout and in the worktree run at the same time, and both exit 0.
-- Slot 1's app serves on 3100/3101 while slot 0's runs on 3000/3001.
-
-**Verify:** Run with a worktree on slot 1 and its servers on 3100/3101, while slot 0's servers run:
-1. Seed a `pro` scenario against `http://localhost:3101`.
-2. `dev:login-as` the owner, using session `slot1`, and open the dashboard on `http://localhost:3100`. It loads.
-3. `psql service=sinwy_ro` from the worktree (slot `PGSERVICEFILE`) shows the seeded org in `sinwy_slot1`. The same query without the slot env doesn't find it in slot 0's database.
-4. `dev:simulate-polar-webhook` against `http://localhost:3101` updates only slot 1's `user_subscription`.
-
-Polar webhooks are simulated.
-
----
-
 ## Phase 3: Ticket skills and the unattended contract
 
 **Goal:** the questions and ship steps exist as skills, and every runner session gets a contract that replaces asking in chat with a structured result.
@@ -132,8 +85,9 @@ Polar webhooks are simulated.
 **Files:** all new except the ones named.
 - `.agents/skills/ticket-questions/SKILL.md` and `.agents/skills/ticket-ship/SKILL.md`, both `disable-model-invocation: true`.
 - `scripts/agents/contract.md`: the text the runner appends to every session.
-- `scripts/agents/result.ts`: the Zod result schema, plus its JSON Schema for `--json-schema`.
+- `scripts/agents/result.ts`: the Zod result schema, plus its JSON Schema for `--json-schema` (`zod` is a root dependency). Tests in `scripts/agents/tests/result.test.ts`.
 - Edit: `.agents/skills/implementation-plan/SKILL.md` (step 1) and `.agents/skills/implementation-phase/SKILL.md` ("If the plan turns out wrong…").
+- For the manual run, nothing is committed. Create the worktree with `git worktree add --detach ../Sinwy-worktrees/<N>-<slug>` from `agent-runner`, not `origin/master`, because only this branch has the slot scripts. Copy the new uncommitted skills and their `.claude/skills` links into it. Then run `bun run slot:up 1 <worktree>`, and afterwards `bun run slot:down 1` and `git worktree remove --force`. `slot:up` puts the slot env in the worktree's `.claude/settings.local.json`; keep it if you add anything to that file.
 
 **Steps:**
 - **Result schema:**
