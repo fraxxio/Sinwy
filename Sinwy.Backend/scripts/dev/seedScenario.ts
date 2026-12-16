@@ -332,15 +332,23 @@ export const seedScenario = async ({
 };
 
 if (import.meta.main) {
-	assertLocalDev("seed data");
-
 	const { values, positionals } = parseArgs({
 		allowPositionals: true,
 		options: {
+			help: { type: "boolean" },
 			staff: { type: "string", default: "1" },
 			url: { type: "string", default: `http://localhost:${appConfig.PORT}` },
 		},
 	});
+
+	if (values.help) {
+		console.log(
+			`Usage: bun run dev:seed-scenario <${scenarios.join("|")}> [--staff <n>] [--url <backend url>]`,
+		);
+		process.exit(0);
+	}
+
+	assertLocalDev("seed data");
 
 	const scenario = positionals[0] ?? "";
 	const staffCount = Number(values.staff);
