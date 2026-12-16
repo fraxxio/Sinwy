@@ -85,7 +85,7 @@ function ServicesPage() {
 						title="No services yet"
 						description={
 							canWrite
-								? "Add the services you offer so customers can book them."
+								? "Services let customers discover what you offer and book appointments — add your first one to get started."
 								: "Once an owner or admin adds services, they show up here."
 						}
 						action={canWrite && createButton("Create your first service")}
