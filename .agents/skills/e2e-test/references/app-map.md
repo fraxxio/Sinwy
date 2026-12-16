@@ -1,6 +1,6 @@
 # App Map
 
-The web app runs on `http://localhost:3000`, which proxies `/api` to the backend on `http://localhost:3001`. Use the web app URL in the browser.
+The web app runs on `${WEB_URL:-http://localhost:3000}`, which proxies `/api` to the backend on `${BACKEND_URL:-http://localhost:3001}`. Use the web app URL in the browser.
 
 ## Organization funnel
 

@@ -7,7 +7,12 @@ import { config } from "dotenv";
 
 // Force the test database, storage and email outbox dirs BEFORE any app module loads appConfig —
 // integration tests truncate tables and write files, and must never touch dev data.
-process.env["POSTGRES_DB"] = "sinwy_test";
+const testDbName = process.env["POSTGRES_TEST_DB"] ?? "sinwy_test";
+if (!/^[a-z][a-z0-9_]*_test$/.test(testDbName))
+	throw new Error(
+		`POSTGRES_TEST_DB must be a lowercase name ending in _test, got "${testDbName}"`,
+	);
+process.env["POSTGRES_DB"] = testDbName;
 process.env["STORAGE_LOCAL_DIR"] = mkdtempSync(
 	join(tmpdir(), "sinwy-storage-"),
 );
@@ -21,7 +26,7 @@ afterAll(() => {
 		if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-// dotenv never overrides already-set vars, so POSTGRES_DB stays "sinwy_test"
+// dotenv never overrides already-set vars, so POSTGRES_DB stays the test database
 config({ path: join(import.meta.dir, "../.env") });
 
 const {
@@ -35,14 +40,14 @@ const serverUrl = `postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES
 
 // create the test DB if missing (CREATE DATABASE has no IF NOT EXISTS)
 const admin = new SQL(`${serverUrl}/postgres`);
-await admin.unsafe("CREATE DATABASE sinwy_test").catch((e) => {
+await admin.unsafe(`CREATE DATABASE ${testDbName}`).catch((e) => {
 	if (e.errno !== "42P04") throw e; // 42P04 = duplicate_database
 });
 await admin.close();
 
 // start from an empty schema: leftover rows make drizzle-kit push prompt for
 // data-loss confirmation, which it cannot do without a TTY yet still exits 0
-const testDb = new SQL(`${serverUrl}/sinwy_test`);
+const testDb = new SQL(`${serverUrl}/${testDbName}`);
 await testDb.unsafe("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
 await testDb.close();
 

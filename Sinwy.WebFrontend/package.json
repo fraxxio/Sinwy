@@ -6,8 +6,8 @@
 		"#/*": "./src/*"
 	},
 	"scripts": {
-		"start": "vite dev --port 3000",
-		"dev": "vite dev --port 3000",
+		"start": "vite dev",
+		"dev": "vite dev",
 		"build": "vite build",
 		"preview": "vite preview",
 		"test": "bun test"

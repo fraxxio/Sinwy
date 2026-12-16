@@ -18,7 +18,7 @@ The user names the plan file, and sometimes a phase. With no phase named, take t
 
 - Write the code and the **Tests that matter**. Check small things in the browser inline while you build; keep page trees out of your context (the `e2e-test` skill says how).
 - When you wait on something external, use one blocking loop with a timeout per condition. Don't wait for timings the standing notes already record.
-- If the plan turns out wrong or impossible, don't work around it silently: note it for the log entry and the standing notes, and stop and ask if it changes a **Decision**.
+- If the plan turns out wrong or impossible, don't work around it silently: note it for the log entry and the standing notes, and stop and ask if it changes a **Decision**. Under the agent runner's contract, follow the contract instead of asking in chat.
 
 ## Verify
 
