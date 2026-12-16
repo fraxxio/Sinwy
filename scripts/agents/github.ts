@@ -35,6 +35,21 @@ export const ghCli: Gh = async (args, input) => {
 	return stdout;
 };
 
+/** Pushes with gh's token: git's own credential helper may be empty or expired, and nobody can answer a prompt. */
+export const pushCommand = (branch: string) => [
+	"env",
+	"GIT_TERMINAL_PROMPT=0",
+	"git",
+	"-c",
+	"credential.helper=",
+	"-c",
+	"credential.helper=!gh auth git-credential",
+	"push",
+	"-u",
+	"origin",
+	branch,
+];
+
 const assetsBranch = "agent-assets";
 const repo = "repos/{owner}/{repo}";
 

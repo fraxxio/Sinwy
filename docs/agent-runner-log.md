@@ -403,3 +403,61 @@ Polar webhooks are simulated.
   - `getPr` (merged PR #127) and `remoteBranchTip` (master, a missing branch) were checked read-only against GitHub.
   - Not checked for real: stopping a live session when its issue closes, `deleteBranch` on GitHub, removing the worktree when a PR opens, and the merged-PR branch rules. Phase 7 covers them.
   - `bun run verify` exited 0: 1122 + 458 + 188 tests.
+
+## Phase 7: Trial run on a test parent
+
+**Goal:** the full flow works end to end, in parallel, on real tickets.
+
+**Files:** fixes go where the trial shows.
+- `scripts/agents/runner.ts`: `tick`, `sweep`, `startStep`, `launch`, `stopSession`, `sessionEnded`, `finishStep` and `writeTransition` (push and PR).
+- `scripts/agents/cleanup.ts`: `planCleanup` (what is removed or kept), `gatherFacts` and `applyCleanup`.
+- `scripts/agents/decide.ts` (`decide`, `transition`), `loop.ts` (`tickPlan`), `github.ts` (`createPr`, `deleteBranch`, `listTickets`), `worktrees.ts` and `claude.ts` (`parseSession`).
+- `scripts/agents/contract.md`, `.agents/skills/ticket-questions/` and `.agents/skills/ticket-ship/` for what the sessions do.
+- Tests in `scripts/agents/tests/`. Runner logs in `.agent-runs/<issue>/`.
+
+**Steps:**
+- **Set-up:** with the user's OK, create a parent "Agent runner trial" with five sub-issues:
+  - A: a small UI copy change that needs a decision.
+  - B: a small non-UI change with nothing to decide.
+  - C: blocked by A.
+  - D: labelled `agent:skip`.
+  - E: closed by the user during its questions step.
+- **What to check while it runs:**
+  - A gets a questions comment with working screenshots and `agent:needs-human`.
+  - B goes straight to planning.
+  - After the user swaps A's label, A and B build in slots 1 and 2 at the same time.
+  - C waits until A's PR is merged.
+  - D is never touched.
+  - Every PR targets `master`, has `Closes #N` and `human-review`, and doesn't contain the plan files.
+  - E's session stops when E closes, its slot frees, and its worktree and branch are removed.
+  - Once A's and B's PRs merge, a rerun removes their worktrees, local and remote branches, logs and state entries, and leaves only the outcome labels. A second rerun changes nothing.
+- **Restart:** stop the runner during a phase and start it again; the phase resumes.
+- Fix what breaks and record the gotchas in the standing notes.
+
+**Tests that matter:**
+- A regression test for each bug the trial finds in pure code.
+
+**Done when:**
+- All five tickets end in the expected state without a manual prompt, and the cleanup leaves nothing it didn't report.
+
+**Verify:** The trial itself is the end-to-end check. Each ticket's app checks run in its slot.
+
+### Log (2026-12-16, `fix(tooling): push the agent runner's branches with gh credentials, found in the trial run`)
+- Shipped:
+  - Trial on parent #128: A #131 (Services empty state), B #132 (`--help` for `dev:seed-scenario`), C #133 (Pages empty state, blocked by #131), D #134 (`agent:skip`), E #135 (closed during its questions step). PRs #137 (A) and #136 (B) were merged by the agent at the user's request; C's PR #138 is open.
+  - Fix: `git push` failed with no HTTPS credentials (git's `cache` helper had expired and nothing could answer a prompt). `pushCommand` in `github.ts` now pushes with `gh auth git-credential` as the only helper and `GIT_TERMINAL_PROMPT=0`, with a test.
+  - Before the trial, as separate commits: slots set `SEED_EMAIL_BASE=seed@seed-scenario.test` (`fix(tooling): seed runner slots with .test addresses …`), and the contract says to simulate Polar webhooks instead of a real checkout. `agent-runner` reached master through PR #130 (merge commit), because master's ruleset requires a PR.
+  - #129's screenshot, which showed an alias of the owner's address: the comment was deleted and reposted without the image, and `agent-assets` was reset to its root commit.
+- Differs from plan:
+  - `example.com` can't be the seed domain: it publishes a null MX, so sign-up's `refuseUndeliverableEmail` refuses it. `.test` is allowed outside prod.
+  - The screenshot URLs embed a commit SHA, so the old #129 image is still served (HTTP 200) after the branch reset, until GitHub garbage-collects it or Support purges it. Editing a comment instead of deleting it would also keep the old body in its public edit history.
+  - The agent answered A and C on GitHub with the user's choices ("1A, 2B, 3A" and "1B") and swapped the labels; a background loop closed E 45 s after it got `agent:asking`.
+  - The restart check interrupted three sessions at once (A's phase, B's ship, C's questions); all three resumed.
+- Checked in the running app (the trial is the check):
+  - A got a questions comment with a working screenshot showing a `seed+seed-…@seed-scenario.test` alias, and `agent:needs-human`. B found nothing to decide and went straight to planning in slot 1. After A's label swap, A planned in slot 2 while B built in slot 1.
+  - SIGINT during A's phase stopped all sessions in 2 s with their ids in `state.json`; the next start printed `resume the phase/ship/questions session` and each finished.
+  - Every PR targets `master`, has `Closes #N` and `human-review`, and its diff has only the change (the plan files were added and deleted on the branch). Each worktree was removed when its PR opened, and the branch kept.
+  - E's session stopped within a minute of the close, slot 3 was freed, and its worktree, local branch, `agent:asking` label, logs and state entry were removed.
+  - C waited (`blocked by #131`) until #131 closed, then built. After the merges the live runner deleted A's and B's local and remote branches, logs and state entries; they keep only `agent:pr-open`. Two reruns changed nothing and reported only C's branch (PR open). No worktrees, leases, slot ports or slot browsers were left; D has no comments.
+  - Timings: questions 2–3.5 min, plan about 45 s, a one-line phase 1–5 min (A's included an e2e check), ship about 1 min. C's four sessions cost $0.52 in total.
+  - `bun run verify` exited 0: 1122 + 458 + 189 tests.

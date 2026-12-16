@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createGithub, type Gh, GhError } from "../github";
+import { createGithub, type Gh, GhError, pushCommand } from "../github";
 
 type Call = { args: string[]; input?: string | undefined };
 
@@ -141,5 +141,18 @@ describe("deleteBranch", () => {
 	])("a missing branch (tip %p, delete %p) counts as gone", async (tip, status) => {
 		const { gh } = remote(tip, status);
 		expect(await createGithub(gh).deleteBranch("1-a", "abc")).toBe("gone");
+	});
+});
+
+describe("pushCommand", () => {
+	test("authenticates through gh and never prompts", () => {
+		const cmd = pushCommand("12-fix-copy");
+		expect(cmd.slice(0, 2)).toEqual(["env", "GIT_TERMINAL_PROMPT=0"]);
+		const helpers = cmd.flatMap((arg, i) => (cmd[i - 1] === "-c" ? [arg] : []));
+		expect(helpers).toEqual([
+			"credential.helper=",
+			"credential.helper=!gh auth git-credential",
+		]);
+		expect(cmd.slice(-4)).toEqual(["push", "-u", "origin", "12-fix-copy"]);
 	});
 });

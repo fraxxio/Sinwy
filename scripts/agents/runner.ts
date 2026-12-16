@@ -28,7 +28,7 @@ import {
 	type Transition,
 	transition,
 } from "./decide";
-import { createGithub } from "./github";
+import { createGithub, pushCommand } from "./github";
 import { tickPlan } from "./loop";
 import { planPath } from "./plan";
 import type { Step, StepResult } from "./result";
@@ -339,7 +339,7 @@ const writeTransition = async (issue: number, t: Transition) => {
 	const worktree = entry.worktree ?? "";
 	if (t.pr) {
 		if (!entry.branch) throw new Error("the ticket has no branch");
-		await exec(["git", "push", "-u", "origin", entry.branch], worktree);
+		await exec(pushCommand(entry.branch), worktree);
 		const url = await github.createPr({
 			branch: entry.branch,
 			title: t.pr.title,

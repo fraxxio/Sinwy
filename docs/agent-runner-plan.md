@@ -14,7 +14,7 @@ Run a phase with the `implementation-phase` skill. Finished phases and their log
 | 4 | Runner core: GitHub and decisions | 3 | done | `feat(tooling): add the agent runner's GitHub adapter and the ticket decision logic, with a dry run` |
 | 5 | Runner sessions, slots and loop | 4 | done | `feat(tooling): run the agent runner loop with claude sessions, slot leases, usage-limit pauses and resume` |
 | 6 | Ticket cleanup | 5 | done | `feat(tooling): add the agent runner's cleanup sweep for finished, closed and abandoned tickets` |
-| 7 | Trial run on a test parent | 6 | todo | |
+| 7 | Trial run on a test parent | 6 | done | `fix(tooling): push the agent runner's branches with gh credentials, found in the trial run` |
 | 8 | Review, docs and cleanup | 7 | todo | |
 
 ## Decisions
@@ -78,20 +78,22 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 - **Runner loop (phase 5):**
   - `tick()` in `runner.ts` loads tickets, then `tickPlan` (`loop.ts`) gives `resume`, `abandon` and the `decide` result. All state changes go through `serial()`, and nested `serial` calls deadlock. Sessions run outside it. See the phase 5 log.
   - `.agent-runs/state.json` (`state.ts`): `tickets[N]` holds `worktree`, `branch`, `base`, `adopted` (found, not made), `pr` and `session`, plus `slots` (`{ slot, issue }`) and `pausedUntil`. A lease is busy iff its ticket has a `session`. Logs are in `.agent-runs/<N>/`: `<ts>-<step>[-resume].jsonl` and `<ts>-slot-<up|stop|down>.log`.
-  - Verified against GitHub: `ensureLabels` (the labels now exist), `changeLabels`, `postComment`, `uploadScreenshot` (`agent-assets` now exists), `getIssue`, `getPr` and `remoteBranchTip`. Not yet run for real: `git push`, `createPr` and `deleteBranch`.
-  - A questions step on #129 took 3.3 min, 31 turns and $0.61, on the user's default model (`claude-sonnet-4-6`). `slot:up` took 2 s.
-  - Ctrl+C mid-session, resume, the usage-limit pause and the 3-hour limit are untested; phase 7's restart check covers resume.
+  - Every GitHub write has now run for real. `git push` goes through `pushCommand` (`github.ts`), which uses `gh`'s token, because git's own `cache` helper expires and nothing can answer a prompt (phase 7 log).
+  - Trial timings on `claude-sonnet-4-6`: questions 2–3.5 min, plan about 45 s, a small phase 1–5 min, ship about 1 min. A small ticket costs about $0.5–1 in total. `slot:up` takes about 2 s.
+  - Ctrl+C stops every session in about 2 s and the next start resumes each one (phase 7). The usage-limit pause and the 3-hour limit are still untested.
 - **Cleanup (phase 6):**
   - The sweep (`planCleanup` in `cleanup.ts`, applied by `sweep` in `runner.ts`) runs at the end of every tick, after the decisions, and through `bun run agents --cleanup-only` (no parent). The runner exits while merged tickets are still uncleaned, so merged PRs are cleaned by the next start or `--cleanup-only`.
+  - A merged PR's issue is closed by GitHub a moment later, so a tick between the two reports "PR is merged but the issue is open" and keeps the labels. The next tick cleans it (phase 7 log).
   - A closed ticket's live session is aborted through its own controller. The next tick (woken at once) drops the session and frees the slot, and only then does the sweep remove the worktree.
   - A branch counts as having no work when it has nothing beyond `origin/master` and the ticket's recorded `base`. Branches are deleted with `update-ref -d <ref> <tip>`. Protected: `master`, the run's `--base`, every recorded base and the main checkout's branch.
-  - Untested for real: the stop of a live session, the worktree removal when a PR opens, and the merged-PR branch rules. Phase 7's E, A and B cover them. E's worktree may be dirty when it's stopped mid-step, and is then kept and reported.
   - `.agent-runs/runner.pid` holds the running runner's pid, so a second runner or `--cleanup-only` refuses to start. See the phase 6 log.
-  - **Screenshots show seeded emails, which are built from the owner's address** (`seedScenario`'s `emailBase`: `<local>+seed-<runId>-<label>@<domain>`). #129's comment already shows one. Ask the user how to fix it before phase 7 posts more.
-  - Waiting on the runner from a Claude session: foreground `sleep` is blocked, and background shells can't see host PIDs (`kill -0` and `/proc/<pid>` fail). Wait in a background loop on the console file, and match the runner's line for the outcome, not bare words like `failed` (the labels line has `agent:failed`).
-  - **`origin/master` has none of the runner's commits** (they're on the local, unpushed `agent-runner` branch), so a worktree branched from it has no `ticket-questions` or `ticket-ship` skill and no contract. Use `--base agent-runner` until they're merged. PRs still target `master`, so a PR from that base carries all of `agent-runner`. Ask again before phase 7 opens PRs from it.
+  - Waiting on the runner from a Claude session: background shells can't see host PIDs, but foreground `kill -0` and `kill -INT <runner.pid>` work. Follow the console file with a Monitor and match the runner's lines, not bare words like `failed` (the labels line has `agent:failed`).
+- **Screenshots:**
+  - Slots seed `seed+seed-<runId>-<label>@seed-scenario.test` (`SEED_EMAIL_BASE` in `slotConfig`), so screenshots don't show the owner's address. `example.com` fails sign-up's mail check (null MX).
+  - Screenshot URLs pin the `agent-assets` commit SHA, so deleting or rewriting the branch doesn't take an image offline; only GitHub Support can purge it. #129's old image (commit `acacb58`) is still served. Phase 8's review should weigh this.
+- **Branches:** master's ruleset requires a PR (no approvals) and blocks force-push and deletion. `agent-runner` reached master through PR #130 with a merge commit; phase 7's fix commit is on local `agent-runner` only. Worktrees branch from `origin/master`, which has the skills and the contract.
 - **Runner sessions (phase 3):** the contract is `scripts/agents/contract.md`; the result schema is `resultSchema(step)` in `scripts/agents/result.ts`.
-- **Trial tickets:** parent #128 "Agent runner trial" has one sub-issue, #129, now closed as not planned and fully cleaned up (no worktree, branch, labels or state entry; `.agent-runs/state.json` is empty). Phase 7 can reuse #128 as its parent and add the five tickets under it.
+- **Trial tickets (parent #128):** #129 and #135 are closed and cleaned. #131 and #132 are closed with merged PRs #137 and #136, and keep only `agent:pr-open`. #133 is open with PR #138; its branch and state entry are kept until the PR merges. #134 has `agent:skip`. The console log of the whole trial is `.agent-runs/trial-console.log`.
 - **Repo and tools:**
   - The `.claude/skills/*` symlinks are committed, so worktrees get the skills.
   - `.claude/settings.local.json` is in the repo's `.gitignore`. Worktrees branched before phase 2's commit don't ignore it.
@@ -104,51 +106,16 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 
 ---
 
-## Phase 7: Trial run on a test parent
-
-**Goal:** the full flow works end to end, in parallel, on real tickets.
-
-**Files:** fixes go where the trial shows.
-- `scripts/agents/runner.ts`: `tick`, `sweep`, `startStep`, `launch`, `stopSession`, `sessionEnded`, `finishStep` and `writeTransition` (push and PR).
-- `scripts/agents/cleanup.ts`: `planCleanup` (what is removed or kept), `gatherFacts` and `applyCleanup`.
-- `scripts/agents/decide.ts` (`decide`, `transition`), `loop.ts` (`tickPlan`), `github.ts` (`createPr`, `deleteBranch`, `listTickets`), `worktrees.ts` and `claude.ts` (`parseSession`).
-- `scripts/agents/contract.md`, `.agents/skills/ticket-questions/` and `.agents/skills/ticket-ship/` for what the sessions do.
-- Tests in `scripts/agents/tests/`. Runner logs in `.agent-runs/<issue>/`.
-
-**Steps:**
-- **Set-up:** with the user's OK, create a parent "Agent runner trial" with five sub-issues:
-  - A: a small UI copy change that needs a decision.
-  - B: a small non-UI change with nothing to decide.
-  - C: blocked by A.
-  - D: labelled `agent:skip`.
-  - E: closed by the user during its questions step.
-- **What to check while it runs:**
-  - A gets a questions comment with working screenshots and `agent:needs-human`.
-  - B goes straight to planning.
-  - After the user swaps A's label, A and B build in slots 1 and 2 at the same time.
-  - C waits until A's PR is merged.
-  - D is never touched.
-  - Every PR targets `master`, has `Closes #N` and `human-review`, and doesn't contain the plan files.
-  - E's session stops when E closes, its slot frees, and its worktree and branch are removed.
-  - Once A's and B's PRs merge, a rerun removes their worktrees, local and remote branches, logs and state entries, and leaves only the outcome labels. A second rerun changes nothing.
-- **Restart:** stop the runner during a phase and start it again; the phase resumes.
-- Fix what breaks and record the gotchas in the standing notes.
-
-**Tests that matter:**
-- A regression test for each bug the trial finds in pure code.
-
-**Done when:**
-- All five tickets end in the expected state without a manual prompt, and the cleanup leaves nothing it didn't report.
-
-**Verify:** The trial itself is the end-to-end check. Each ticket's app checks run in its slot.
-
----
-
 ## Phase 8: Review, docs and cleanup
 
 **Goal:** the destructive and trust-sensitive parts have been reviewed, and the runner is documented.
 
-**Files:** `scripts/agents/*`, `Sinwy.Backend/scripts/slotDb.ts`, `Sinwy.Backend/scripts/setupAgentDb.ts`, `README.md` (AI Agents section), `CLAUDE.md`.
+**Files:**
+- Destructive paths: `scripts/agents/slot.ts` (kills by port, `slot:down`), `Sinwy.Backend/scripts/slotDb.ts` (drops and migrates slot databases), `Sinwy.Backend/scripts/setupAgentDb.ts` (`~/.pgpass`, service files), `scripts/agents/worktrees.ts` (worktree add and remove, `update-ref -d`), `scripts/agents/cleanup.ts` (`planCleanup`, `applyCleanup`), `scripts/agents/github.ts` (`pushCommand`, `deleteBranch`, `uploadScreenshot` and its SHA-pinned URLs) and `scripts/agents/runner.ts` (`writeTransition`, `stopSession`, `sweep`).
+- Trust boundary: `scripts/agents/contract.md`, the comment reading in `github.ts` and the prompts in `runner.ts`.
+- Secrets in logs: `scripts/agents/claude.ts` (the env passed to sessions) and the `.jsonl` and `slot-*.log` files under `.agent-runs/`.
+- Docs: `README.md` (AI Agents section) and `CLAUDE.md`.
+- Cleanup: `.agent-runs/trial-console.log`, `/tmp/trial-shots/`, the trial issues #128–#135 and PR #138.
 
 **Steps:**
 - **Review:**
@@ -163,7 +130,7 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
   - Stop every dev server started during this plan.
   - Check that the runner's cleanup left no trial worktrees, branches or slot leases. Remove anything it kept, and report why it kept it.
   - Delete probe scripts and scratch screenshots.
-  - Ask the user whether to close the trial issues.
+  - Ask the user whether to close the trial issues, what to do with PR #138, and whether to land phase 7's and phase 8's commits on master through a PR.
 
 **Tests that matter:** none beyond fixes from the review.
 
