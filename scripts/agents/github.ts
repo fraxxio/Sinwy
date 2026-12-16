@@ -1,5 +1,5 @@
-import { readFile } from "node:fs/promises";
-import { basename } from "node:path";
+import { lstat, readFile, realpath } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { z } from "zod";
 import { type Label, labelDefinitions, type Ticket } from "./decide";
 
@@ -35,6 +35,21 @@ export const ghCli: Gh = async (args, input) => {
 	return stdout;
 };
 
+/** Pushes with gh's token: git's own credential helper may be empty or expired, and nobody can answer a prompt. */
+export const pushCommand = (branch: string) => [
+	"env",
+	"GIT_TERMINAL_PROMPT=0",
+	"git",
+	"-c",
+	"credential.helper=",
+	"-c",
+	"credential.helper=!gh auth git-credential",
+	"push",
+	"-u",
+	"origin",
+	branch,
+];
+
 const assetsBranch = "agent-assets";
 const repo = "repos/{owner}/{repo}";
 
@@ -46,13 +61,6 @@ const issueSchema = z.object({
 	issue_dependencies_summary: z
 		.object({ total_blocked_by: z.number() })
 		.optional(),
-});
-
-const commentSchema = z.object({
-	id: z.number(),
-	user: z.object({ login: z.string() }).nullable(),
-	body: z.string().nullable(),
-	created_at: z.string(),
 });
 
 const prSchema = z.object({
@@ -76,6 +84,29 @@ const lines = (output: string) =>
 		.split("\n")
 		.filter((line) => line.trim())
 		.map((line) => JSON.parse(line) as unknown);
+
+const pngSignature = Buffer.from([
+	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+]);
+const maxScreenshotBytes = 10 * 1024 * 1024;
+
+/** Reads a screenshot only when it is a real PNG file at that path in the worktree, so a session can't get another file uploaded through a symlink. */
+export const readScreenshot = async (worktree: string, path: string) => {
+	const expected = join(await realpath(worktree), path);
+	const [real, stats] = await Promise.all([
+		realpath(join(worktree, path)),
+		lstat(join(worktree, path)),
+	]);
+	if (real !== expected || !stats.isFile()) {
+		throw new Error(`${path} is not a file in the worktree`);
+	}
+	if (stats.size > maxScreenshotBytes) throw new Error(`${path} is too large`);
+	const content = await readFile(real);
+	if (!content.subarray(0, pngSignature.length).equals(pngSignature)) {
+		throw new Error(`${path} is not a PNG`);
+	}
+	return content;
+};
 
 const isNotFound = (error: unknown) =>
 	error instanceof GhError && error.status === 404;
@@ -234,17 +265,6 @@ export const createGithub = (gh: Gh = ghCli) => {
 			}
 		},
 
-		listComments: async (issue: number) =>
-			z
-				.array(commentSchema)
-				.parse(await list(`${repo}/issues/${issue}/comments?per_page=100`))
-				.map((comment) => ({
-					id: comment.id,
-					author: comment.user?.login ?? "",
-					body: comment.body ?? "",
-					createdAt: comment.created_at,
-				})),
-
 		changeLabels: async (
 			issue: number,
 			{ add, remove }: { add: string[]; remove: string[] },
@@ -288,9 +308,16 @@ export const createGithub = (gh: Gh = ghCli) => {
 		},
 
 		/** Returns a URL pinned to the upload's commit, so a later upload to the same path doesn't change older comments. */
-		uploadScreenshot: async (issue: number, filePath: string) => {
+		uploadScreenshot: async (
+			issue: number,
+			worktree: string,
+			screenshot: string,
+		) => {
+			const content = (await readScreenshot(worktree, screenshot)).toString(
+				"base64",
+			);
 			await ensureAssetsBranch();
-			const path = `${issue}/${basename(filePath)}`;
+			const path = `${issue}/${basename(screenshot)}`;
 			let sha: string | undefined;
 			try {
 				sha = (
@@ -301,7 +328,6 @@ export const createGithub = (gh: Gh = ghCli) => {
 			} catch (error) {
 				if (!isNotFound(error)) throw error;
 			}
-			const content = (await readFile(filePath)).toString("base64");
 			const response = JSON.parse(
 				await api("PUT", `${repo}/contents/${path}`, {
 					message: `Screenshot for #${issue}`,

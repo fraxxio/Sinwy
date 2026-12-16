@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createGithub, type Gh, GhError } from "../github";
+import {
+	createGithub,
+	type Gh,
+	GhError,
+	pushCommand,
+	readScreenshot,
+} from "../github";
 
 type Call = { args: string[]; input?: string | undefined };
 
@@ -60,11 +66,59 @@ describe("listTickets", () => {
 	});
 });
 
+const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
+
+const worktreeWith = async (files: Record<string, string | Buffer>) => {
+	const dir = await mkdtemp(join(tmpdir(), "gh-test-"));
+	await mkdir(join(dir, ".agent-screenshots"));
+	for (const [name, content] of Object.entries(files)) {
+		await writeFile(join(dir, ".agent-screenshots", name), content);
+	}
+	return dir;
+};
+
+describe("readScreenshot", () => {
+	test("reads a PNG in the worktree", async () => {
+		const dir = await worktreeWith({ "a.png": png });
+		expect(await readScreenshot(dir, ".agent-screenshots/a.png")).toEqual(png);
+	});
+
+	test("refuses a file that isn't a PNG", async () => {
+		const dir = await worktreeWith({ "a.png": "SECRET=1" });
+		await expect(
+			readScreenshot(dir, ".agent-screenshots/a.png"),
+		).rejects.toThrow("is not a PNG");
+	});
+
+	test("refuses a symlink, even to a PNG", async () => {
+		const outside = await worktreeWith({ "real.png": png });
+		const dir = await worktreeWith({});
+		await symlink(
+			join(outside, ".agent-screenshots", "real.png"),
+			join(dir, ".agent-screenshots", "a.png"),
+		);
+		await expect(
+			readScreenshot(dir, ".agent-screenshots/a.png"),
+		).rejects.toThrow("is not a file in the worktree");
+	});
+
+	test("refuses a symlinked screenshot folder", async () => {
+		const outside = await worktreeWith({ "a.png": png });
+		const dir = await mkdtemp(join(tmpdir(), "gh-test-"));
+		await symlink(
+			join(outside, ".agent-screenshots"),
+			join(dir, ".agent-screenshots"),
+		);
+		await expect(
+			readScreenshot(dir, ".agent-screenshots/a.png"),
+		).rejects.toThrow("is not a file in the worktree");
+	});
+});
+
 describe("uploadScreenshot", () => {
 	test("creates the orphan branch once and pins the URL to the upload's commit", async () => {
-		const dir = await mkdtemp(join(tmpdir(), "gh-test-"));
-		const file = join(dir, "a.png");
-		await writeFile(file, "png");
+		const dir = await worktreeWith({ "a.png": png });
+		const file = ".agent-screenshots/a.png";
 
 		const { gh, calls } = fakeGh(({ args }) => {
 			const [, , method, path = ""] = args;
@@ -78,10 +132,10 @@ describe("uploadScreenshot", () => {
 		});
 
 		const github = createGithub(gh);
-		expect(await github.uploadScreenshot(111, file)).toBe(
+		expect(await github.uploadScreenshot(111, dir, file)).toBe(
 			"https://raw.githubusercontent.com/fraxxio/Sinwy/c1/111/a.png",
 		);
-		await github.uploadScreenshot(111, file);
+		await github.uploadScreenshot(111, dir, file);
 
 		const posts = calls.filter((c) => c.args[2] === "POST");
 		expect(posts.map((c) => c.args[3])).toEqual([
@@ -95,7 +149,7 @@ describe("uploadScreenshot", () => {
 		expect(put?.args[3]).toBe("repos/{owner}/{repo}/contents/111/a.png");
 		expect(JSON.parse(put?.input ?? "")).toEqual({
 			message: "Screenshot for #111",
-			content: Buffer.from("png").toString("base64"),
+			content: png.toString("base64"),
 			branch: "agent-assets",
 		});
 	});
@@ -141,5 +195,18 @@ describe("deleteBranch", () => {
 	])("a missing branch (tip %p, delete %p) counts as gone", async (tip, status) => {
 		const { gh } = remote(tip, status);
 		expect(await createGithub(gh).deleteBranch("1-a", "abc")).toBe("gone");
+	});
+});
+
+describe("pushCommand", () => {
+	test("authenticates through gh and never prompts", () => {
+		const cmd = pushCommand("12-fix-copy");
+		expect(cmd.slice(0, 2)).toEqual(["env", "GIT_TERMINAL_PROMPT=0"]);
+		const helpers = cmd.flatMap((arg, i) => (cmd[i - 1] === "-c" ? [arg] : []));
+		expect(helpers).toEqual([
+			"credential.helper=",
+			"credential.helper=!gh auth git-credential",
+		]);
+		expect(cmd.slice(-4)).toEqual(["push", "-u", "origin", "12-fix-copy"]);
 	});
 });

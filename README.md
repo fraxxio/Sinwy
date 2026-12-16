@@ -136,6 +136,53 @@ bun run start:web      # frontend on http://localhost:3000
 
 Run the two servers as separate long-running processes, each with its output in a log file the agent can read, rather than `bun start`, which mixes both logs. Add `bun run start:localproxy` only for real Polar webhook deliveries (see above). The `e2e-test` skill (`.agents/skills/e2e-test/`) covers checking what is already running, seeding and logging in.
 
+### Agent runner
+
+The runner takes the open sub-issues of a parent issue to pull requests. Each ticket gets its own worktree and copy of the stack. Agents post their questions on the issue and wait for your answer. Then they plan, build one phase per `claude -p` session and open a PR against `master`. Every step is a fresh session, and the runner does all GitHub writes as your `gh` account.
+
+```bash
+bun run agents <parent issue>             # run until nothing is left; Ctrl+C stops every session
+bun run agents <parent issue> --dry-run   # print what it would do, change nothing
+bun run agents <parent issue> --base <ref>   # branch new tickets from <ref> instead of origin/master
+bun run agents --cleanup-only             # only clean up finished tickets (no parent needed)
+```
+
+It needs the [one-time setup](#one-time-setup), `gh auth login` and a logged-in `claude` CLI. A rerun resumes from the labels and worktrees, including sessions stopped by Ctrl+C or a usage limit. Only one runner runs at a time (`.agent-runs/runner.pid`).
+
+Tickets are taken in the parent's order. A ticket that GitHub marks as blocked by an open issue isn't built until the blocker closes, but its questions may run. You drive a ticket with labels; the runner sets the rest:
+
+| Label | Set by | Meaning |
+| --- | --- | --- |
+| `agent:skip` | you | The runner leaves the ticket alone. |
+| `agent:asking` | runner | The questions step is running. |
+| `agent:needs-human` | runner | The agent asked a question in a comment. Answer in a comment, then swap this label for `agent:answered`. |
+| `agent:answered` | you | Go on. The runner also sets it, with a comment, when it has nothing to ask. |
+| `agent:planning`, `agent:building`, `agent:shipping` | runner | The plan, a phase or the ship step is running. |
+| `agent:failed` | runner | A step failed; the comment has the summary and the log path. There is no automatic retry. To retry, remove it and add `agent:answered`: the build goes on from the plan's status table. |
+| `agent:pr-open` | runner | The PR is open. The runner is done with the ticket, and the PR has `human-review`. |
+
+Only what you wrote on an issue counts as instructions, where "you" is the `gh` account running the runner. The agents are told to treat anyone else's text as data. That is only a prompt rule, so read what others post on tickets before you run them.
+
+**Slots.** Slots 1 and 2 build tickets, and slot 3 runs the questions step ahead of them. Slot 0 is your own stack on 3000/3001 and the runner never touches it. `bun run slot:up <n> <worktree>` and `bun run slot:down <n>` also work by hand.
+
+| Slot | Web | Backend | Databases | Browser session |
+| --- | --- | --- | --- | --- |
+| n (1–3) | `3000 + 100n` | `3001 + 100n` | `sinwy_slot<n>`, `sinwy_slot<n>_test` | `slot<n>` |
+
+Taking a slot drops and migrates its dev database again and stops whatever listens on its ports. It refuses to stop a process that doesn't run from a worktree of this repo. The slot's env reaches a session's Bash commands through the worktree's `.claude/settings.local.json`. Worktrees are at `../Sinwy-worktrees/<N>-<slug>`, on branch `<N>-<slug>`. Screenshots in questions go to the `agent-assets` branch. Their URLs pin the commit, so they stay online even if the branch is deleted, and only GitHub Support can purge them. Use seeded data only, because the repo is public.
+
+**Logs.** `.agent-runs/state.json` records what the runner made. Each ticket's logs are in `.agent-runs/<N>/`: a `<time>-<step>.jsonl` session transcript and a `slot-up`, `slot-stop` or `slot-down` log for each slot command.
+
+**Cleanup** runs after every tick and with `--cleanup-only`. It touches only what `state.json` says the runner made, and never uses `--force`. Once a ticket is closed or its PR is merged, cleanup:
+
+- stops the ticket's session and frees its slot;
+- removes the worktree if it's clean;
+- deletes the local and remote branch if the merged PR's head is the branch tip, or if the branch has nothing beyond `origin/master`;
+- removes the transient labels (`agent:asking`, `agent:needs-human`, `agent:answered`, `agent:planning`, `agent:building`, `agent:shipping`);
+- deletes the ticket's logs and state entry once nothing else is kept.
+
+`agent:pr-open`, `agent:failed` and `agent:skip` stay as the record, so a reopened issue isn't picked up until you remove them. A failed ticket keeps its worktree for debugging until the issue closes. Anything kept is printed with the reason. PRs are never closed or reopened. The runner exits while merged tickets wait for GitHub to close their issues, so the next start or `--cleanup-only` cleans those.
+
 ### Page editor spec
 
 `bun run test:editor` runs the page editor's Playwright spec (`Sinwy.WebFrontend/e2e/`) in the system Chromium against the running stack. Its global setup seeds a fresh `pro-org` for each group of tests (a Professional org holds only 5 pages) and a `subscribed-org`, and logs their owners in. It stops with a message if either server is down. The spec covers:

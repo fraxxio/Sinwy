@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
 	parseLines,
@@ -28,7 +28,7 @@ import {
 	type Transition,
 	transition,
 } from "./decide";
-import { createGithub } from "./github";
+import { createGithub, pushCommand } from "./github";
 import { tickPlan } from "./loop";
 import { planPath } from "./plan";
 import type { Step, StepResult } from "./result";
@@ -237,7 +237,9 @@ if (holder && holder !== process.pid && isAlive(holder)) {
 	);
 	process.exit(1);
 }
+// session logs hold whole transcripts
 await mkdir(runsDir, { recursive: true });
+await chmod(runsDir, 0o700);
 await writeFile(lockFile, `${process.pid}\n`);
 process.on("exit", () => rmSync(lockFile, { force: true }));
 
@@ -339,7 +341,7 @@ const writeTransition = async (issue: number, t: Transition) => {
 	const worktree = entry.worktree ?? "";
 	if (t.pr) {
 		if (!entry.branch) throw new Error("the ticket has no branch");
-		await exec(["git", "push", "-u", "origin", entry.branch], worktree);
+		await exec(pushCommand(entry.branch), worktree);
 		const url = await github.createPr({
 			branch: entry.branch,
 			title: t.pr.title,
@@ -356,7 +358,8 @@ const writeTransition = async (issue: number, t: Transition) => {
 		for (const screenshot of t.comment.screenshots) {
 			urls[basename(screenshot)] = await github.uploadScreenshot(
 				issue,
-				join(worktree, screenshot),
+				worktree,
+				screenshot,
 			);
 		}
 		await github.postComment(issue, replaceScreenshots(t.comment.body, urls));

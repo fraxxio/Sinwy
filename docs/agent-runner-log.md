@@ -403,3 +403,120 @@ Polar webhooks are simulated.
   - `getPr` (merged PR #127) and `remoteBranchTip` (master, a missing branch) were checked read-only against GitHub.
   - Not checked for real: stopping a live session when its issue closes, `deleteBranch` on GitHub, removing the worktree when a PR opens, and the merged-PR branch rules. Phase 7 covers them.
   - `bun run verify` exited 0: 1122 + 458 + 188 tests.
+
+## Phase 7: Trial run on a test parent
+
+**Goal:** the full flow works end to end, in parallel, on real tickets.
+
+**Files:** fixes go where the trial shows.
+- `scripts/agents/runner.ts`: `tick`, `sweep`, `startStep`, `launch`, `stopSession`, `sessionEnded`, `finishStep` and `writeTransition` (push and PR).
+- `scripts/agents/cleanup.ts`: `planCleanup` (what is removed or kept), `gatherFacts` and `applyCleanup`.
+- `scripts/agents/decide.ts` (`decide`, `transition`), `loop.ts` (`tickPlan`), `github.ts` (`createPr`, `deleteBranch`, `listTickets`), `worktrees.ts` and `claude.ts` (`parseSession`).
+- `scripts/agents/contract.md`, `.agents/skills/ticket-questions/` and `.agents/skills/ticket-ship/` for what the sessions do.
+- Tests in `scripts/agents/tests/`. Runner logs in `.agent-runs/<issue>/`.
+
+**Steps:**
+- **Set-up:** with the user's OK, create a parent "Agent runner trial" with five sub-issues:
+  - A: a small UI copy change that needs a decision.
+  - B: a small non-UI change with nothing to decide.
+  - C: blocked by A.
+  - D: labelled `agent:skip`.
+  - E: closed by the user during its questions step.
+- **What to check while it runs:**
+  - A gets a questions comment with working screenshots and `agent:needs-human`.
+  - B goes straight to planning.
+  - After the user swaps A's label, A and B build in slots 1 and 2 at the same time.
+  - C waits until A's PR is merged.
+  - D is never touched.
+  - Every PR targets `master`, has `Closes #N` and `human-review`, and doesn't contain the plan files.
+  - E's session stops when E closes, its slot frees, and its worktree and branch are removed.
+  - Once A's and B's PRs merge, a rerun removes their worktrees, local and remote branches, logs and state entries, and leaves only the outcome labels. A second rerun changes nothing.
+- **Restart:** stop the runner during a phase and start it again; the phase resumes.
+- Fix what breaks and record the gotchas in the standing notes.
+
+**Tests that matter:**
+- A regression test for each bug the trial finds in pure code.
+
+**Done when:**
+- All five tickets end in the expected state without a manual prompt, and the cleanup leaves nothing it didn't report.
+
+**Verify:** The trial itself is the end-to-end check. Each ticket's app checks run in its slot.
+
+### Log (2026-12-16, `fix(tooling): push the agent runner's branches with gh credentials, found in the trial run`)
+- Shipped:
+  - Trial on parent #128: A #131 (Services empty state), B #132 (`--help` for `dev:seed-scenario`), C #133 (Pages empty state, blocked by #131), D #134 (`agent:skip`), E #135 (closed during its questions step). PRs #137 (A) and #136 (B) were merged by the agent at the user's request; C's PR #138 is open.
+  - Fix: `git push` failed with no HTTPS credentials (git's `cache` helper had expired and nothing could answer a prompt). `pushCommand` in `github.ts` now pushes with `gh auth git-credential` as the only helper and `GIT_TERMINAL_PROMPT=0`, with a test.
+  - Before the trial, as separate commits: slots set `SEED_EMAIL_BASE=seed@seed-scenario.test` (`fix(tooling): seed runner slots with .test addresses …`), and the contract says to simulate Polar webhooks instead of a real checkout. `agent-runner` reached master through PR #130 (merge commit), because master's ruleset requires a PR.
+  - #129's screenshot, which showed an alias of the owner's address: the comment was deleted and reposted without the image, and `agent-assets` was reset to its root commit.
+- Differs from plan:
+  - `example.com` can't be the seed domain: it publishes a null MX, so sign-up's `refuseUndeliverableEmail` refuses it. `.test` is allowed outside prod.
+  - The screenshot URLs embed a commit SHA, so the old #129 image is still served (HTTP 200) after the branch reset, until GitHub garbage-collects it or Support purges it. Editing a comment instead of deleting it would also keep the old body in its public edit history.
+  - The agent answered A and C on GitHub with the user's choices ("1A, 2B, 3A" and "1B") and swapped the labels; a background loop closed E 45 s after it got `agent:asking`.
+  - The restart check interrupted three sessions at once (A's phase, B's ship, C's questions); all three resumed.
+- Checked in the running app (the trial is the check):
+  - A got a questions comment with a working screenshot showing a `seed+seed-…@seed-scenario.test` alias, and `agent:needs-human`. B found nothing to decide and went straight to planning in slot 1. After A's label swap, A planned in slot 2 while B built in slot 1.
+  - SIGINT during A's phase stopped all sessions in 2 s with their ids in `state.json`; the next start printed `resume the phase/ship/questions session` and each finished.
+  - Every PR targets `master`, has `Closes #N` and `human-review`, and its diff has only the change (the plan files were added and deleted on the branch). Each worktree was removed when its PR opened, and the branch kept.
+  - E's session stopped within a minute of the close, slot 3 was freed, and its worktree, local branch, `agent:asking` label, logs and state entry were removed.
+  - C waited (`blocked by #131`) until #131 closed, then built. After the merges the live runner deleted A's and B's local and remote branches, logs and state entries; they keep only `agent:pr-open`. Two reruns changed nothing and reported only C's branch (PR open). No worktrees, leases, slot ports or slot browsers were left; D has no comments.
+  - Timings: questions 2–3.5 min, plan about 45 s, a one-line phase 1–5 min (A's included an e2e check), ship about 1 min. C's four sessions cost $0.52 in total.
+  - `bun run verify` exited 0: 1122 + 458 + 189 tests.
+
+## Phase 8: Review, docs and cleanup
+
+**Goal:** the destructive and trust-sensitive parts have been reviewed, and the runner is documented.
+
+**Files:**
+- Destructive paths: `scripts/agents/slot.ts` (kills by port, `slot:down`), `Sinwy.Backend/scripts/slotDb.ts` (drops and migrates slot databases), `Sinwy.Backend/scripts/setupAgentDb.ts` (`~/.pgpass`, service files), `scripts/agents/worktrees.ts` (worktree add and remove, `update-ref -d`), `scripts/agents/cleanup.ts` (`planCleanup`, `applyCleanup`), `scripts/agents/github.ts` (`pushCommand`, `deleteBranch`, `uploadScreenshot` and its SHA-pinned URLs) and `scripts/agents/runner.ts` (`writeTransition`, `stopSession`, `sweep`).
+- Trust boundary: `scripts/agents/contract.md`, the comment reading in `github.ts` and the prompts in `runner.ts`.
+- Secrets in logs: `scripts/agents/claude.ts` (the env passed to sessions) and the `.jsonl` and `slot-*.log` files under `.agent-runs/`.
+- Docs: `README.md` (AI Agents section) and `CLAUDE.md`.
+- Cleanup: `.agent-runs/trial-console.log`, `/tmp/trial-shots/`, the trial issues #128–#135 and PR #138.
+
+**Steps:**
+- **Review:**
+  - Dropping databases, killing processes by port, removing worktrees, git push and branch operations, and the cleanup sweep's deletions (local and remote branches, `.agent-runs/` logs).
+  - The owner-only trust boundary for comments.
+  - Secrets in `.agent-runs/` logs.
+  - Fix what's found.
+- **Docs:**
+  - A README section: starting the runner, `--cleanup-only`, the labels and what each means, slots and their ports, where logs are and what cleanup keeps.
+  - One CLAUDE.md line on slot env if agents need it.
+- **Cleanup:**
+  - Stop every dev server started during this plan.
+  - Check that the runner's cleanup left no trial worktrees, branches or slot leases. Remove anything it kept, and report why it kept it.
+  - Delete probe scripts and scratch screenshots.
+  - Ask the user whether to close the trial issues, what to do with PR #138, and whether to land phase 7's and phase 8's commits on master through a PR.
+
+**Tests that matter:** none beyond fixes from the review.
+
+**Done when:**
+- The review findings are fixed or reported.
+- The README explains how to run the runner.
+- Nothing from the trial is left running.
+
+**Verify:** None.
+
+### Log (2026-12-16, `fix(tooling): refuse symlinked screenshots and foreign port listeners in the agent runner, and document it`)
+- Shipped:
+  - Review of every destructive path. Fixed two problems:
+    - **Screenshot upload:** the result schema limited paths to `.agent-screenshots/*.png`, but the runner read the file following symlinks. A session could link `x.png` to any file, such as `.env` or `~/.ssh/*`, and the runner would publish it to the public repo. `readScreenshot` now requires the real path to be that path in the worktree, a regular file of at most 10 MB and a PNG signature. Tests cover a symlinked file, a symlinked folder and a non-PNG.
+    - **Kill by port:** `stopListeners` sent SIGTERM/SIGKILL to any process on the slot's ports. It now refuses (the slot command fails with the pid and its cwd) unless the process's cwd is inside a registered worktree other than the main checkout. `insideWorktree` has tests.
+  - `.agent-runs/` is made mode 0700 at start, because session transcripts can hold code and data. The unused `listComments` and its schema are removed from `github.ts`.
+  - README "Agent runner" section: commands and flags, labels, slots and ports, logs, what cleanup removes and keeps, the screenshot caveat and the trust boundary.
+  - Deleted: `.agent-runs/trial-console.log`, `/tmp/trial-shots`, `/tmp/agent-runner-trial`, `/tmp/wtprobe`, `/tmp/slotprobe` and the earlier phases' `/tmp/slot*-*.log` and `/tmp/verify-slot1.out`.
+- Reviewed and left as is:
+  - `slotDb.ts` drops only `sinwy_slot<n>` (`assertSlotDatabase`), only with a local `NODE_ENV` and DB host. `DB_URL` is built from the checked `POSTGRES_HOST`.
+  - `setupAgentDb.ts`: the agent roles are cluster-wide, so each `slot:up` rotates their password and rewrites the shared `~/.pgpass` entry (`host:port:*:role`) under the lock. Because PUBLIC keeps CONNECT, the roles can also connect to other local databases, such as slot 0's `bunapp`, where an earlier setup granted them table rights. This is a local dev box; noted, not changed.
+  - Worktree removal goes through `removalRefusal` twice (plan and apply), never `--force`. Only folders directly in `../Sinwy-worktrees` that git lists are removed. Branch deletion is `update-ref -d` with the expected tip, and protected branches are refused again at apply time.
+  - Remote deletion checks the tip and then deletes. GitHub has no conditional ref delete, so a push in between could still be deleted. It applies only to merged PR heads, so the window is small.
+  - `git push` is never forced and pushes only the recorded branch. master's ruleset blocks a direct push anyway.
+  - Trust boundary: the runner itself never reads comments. Sessions read the issue with `gh`, and the contract tells them to trust only the owner. Label swaps need triage rights, so outsiders can't move a ticket. A session's `comment` and PR body are still posted as the owner without review. A PR body could say `Closes #other`, but the human merges.
+  - Secrets: sessions get the runner's env, minus `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT` and plus `LD_LIBRARY_PATH`. The committed `.claude/settings.json` denies reading `.env*`, `~/.pgpass` and `/proc/*/environ`. A pattern scan of every `.jsonl` and `slot-*.log` (GitHub tokens, `sk-ant-`, Polar tokens, `whsec_`, `*SECRET=`, `*PASSWORD=`, pgpass lines, the owner's email) matched only `POLAR_SERVER=sandbox`.
+- Differs from plan: no CLAUDE.md line. The `e2e-test` skill and the contract already use `$WEB_URL` and `$BACKEND_URL`.
+- Checked in the running app:
+  - `slot.ts stop 3` with a listener on 3301 started in `/tmp` refused (exit 1) and left it running.
+  - With a listener started in a temporary worktree `../Sinwy-worktrees/0-probe`, it stopped the listener (exit 0). The probe worktree was removed.
+  - Leftovers: no listeners on slot ports, no leases, no worktrees. `state.json` holds only #133 (branch and logs, PR #138 open). Slot databases and `~/.config/sinwy/slot<n>/pg_service.conf` stay by design.
+  - Not checked: a live screenshot upload with the new check (unit tests only).
+  - `bun run verify` exited 0: 1122 + 458 + 200 tests.

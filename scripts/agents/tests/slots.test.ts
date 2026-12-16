@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	assertSlotDatabase,
 	checkWorktree,
+	insideWorktree,
 	listenerPids,
 	parseSlot,
 	slotConfig,
@@ -161,6 +162,30 @@ describe("listenerPids", () => {
 
 	test("finds nothing when the ports are free", () => {
 		expect(listenerPids(ss, [3200, 3201])).toEqual([]);
+	});
+});
+
+describe("insideWorktree", () => {
+	const worktrees = [
+		"/repos/Sinwy-worktrees/7-a",
+		"/repos/Sinwy-worktrees/8-b",
+	];
+
+	test.each([
+		"/repos/Sinwy-worktrees/7-a",
+		"/repos/Sinwy-worktrees/8-b/Sinwy.WebFrontend",
+	])("accepts a process in %s", (cwd) => {
+		expect(insideWorktree(cwd, worktrees)).toBe(true);
+	});
+
+	test.each([
+		"/repos/Sinwy",
+		"/repos/Sinwy-worktrees/7-ab",
+		"/repos/Sinwy-worktrees/7-a (deleted)",
+		"/home/user/other-app",
+		"unknown",
+	])("refuses a process in %s", (cwd) => {
+		expect(insideWorktree(cwd, worktrees)).toBe(false);
 	});
 });
 
