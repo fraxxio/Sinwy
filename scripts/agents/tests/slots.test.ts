@@ -77,6 +77,7 @@ describe("slotConfig", () => {
 			PLAYWRIGHT_CLI_SESSION: `slot${slot}`,
 			STORAGE_LOCAL_DIR: ".storage",
 			EMAIL_OUTBOX_DIR: ".emails",
+			SEED_EMAIL_BASE: "seed@seed-scenario.test",
 		});
 	});
 

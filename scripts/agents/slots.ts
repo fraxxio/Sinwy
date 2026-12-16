@@ -56,6 +56,7 @@ export const slotConfig = (slot: number, home = homedir()) => {
 			PLAYWRIGHT_CLI_SESSION: browserSession,
 			STORAGE_LOCAL_DIR: ".storage",
 			EMAIL_OUTBOX_DIR: ".emails",
+			SEED_EMAIL_BASE: "seed@seed-scenario.test",
 		},
 	};
 };
