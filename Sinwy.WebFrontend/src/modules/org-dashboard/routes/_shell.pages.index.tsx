@@ -88,7 +88,7 @@ function PagesPage() {
 								title="No pages yet"
 								description={
 									canWrite
-										? "Create a page to give your organization a public presence."
+										? "Pages give your organization a public presence online — create your first one to get started."
 										: "Once an owner or admin adds pages, they show up here."
 								}
 								action={canWrite && createButton("Create your first page")}
