@@ -461,3 +461,62 @@ Polar webhooks are simulated.
   - C waited (`blocked by #131`) until #131 closed, then built. After the merges the live runner deleted A's and B's local and remote branches, logs and state entries; they keep only `agent:pr-open`. Two reruns changed nothing and reported only C's branch (PR open). No worktrees, leases, slot ports or slot browsers were left; D has no comments.
   - Timings: questions 2–3.5 min, plan about 45 s, a one-line phase 1–5 min (A's included an e2e check), ship about 1 min. C's four sessions cost $0.52 in total.
   - `bun run verify` exited 0: 1122 + 458 + 189 tests.
+
+## Phase 8: Review, docs and cleanup
+
+**Goal:** the destructive and trust-sensitive parts have been reviewed, and the runner is documented.
+
+**Files:**
+- Destructive paths: `scripts/agents/slot.ts` (kills by port, `slot:down`), `Sinwy.Backend/scripts/slotDb.ts` (drops and migrates slot databases), `Sinwy.Backend/scripts/setupAgentDb.ts` (`~/.pgpass`, service files), `scripts/agents/worktrees.ts` (worktree add and remove, `update-ref -d`), `scripts/agents/cleanup.ts` (`planCleanup`, `applyCleanup`), `scripts/agents/github.ts` (`pushCommand`, `deleteBranch`, `uploadScreenshot` and its SHA-pinned URLs) and `scripts/agents/runner.ts` (`writeTransition`, `stopSession`, `sweep`).
+- Trust boundary: `scripts/agents/contract.md`, the comment reading in `github.ts` and the prompts in `runner.ts`.
+- Secrets in logs: `scripts/agents/claude.ts` (the env passed to sessions) and the `.jsonl` and `slot-*.log` files under `.agent-runs/`.
+- Docs: `README.md` (AI Agents section) and `CLAUDE.md`.
+- Cleanup: `.agent-runs/trial-console.log`, `/tmp/trial-shots/`, the trial issues #128–#135 and PR #138.
+
+**Steps:**
+- **Review:**
+  - Dropping databases, killing processes by port, removing worktrees, git push and branch operations, and the cleanup sweep's deletions (local and remote branches, `.agent-runs/` logs).
+  - The owner-only trust boundary for comments.
+  - Secrets in `.agent-runs/` logs.
+  - Fix what's found.
+- **Docs:**
+  - A README section: starting the runner, `--cleanup-only`, the labels and what each means, slots and their ports, where logs are and what cleanup keeps.
+  - One CLAUDE.md line on slot env if agents need it.
+- **Cleanup:**
+  - Stop every dev server started during this plan.
+  - Check that the runner's cleanup left no trial worktrees, branches or slot leases. Remove anything it kept, and report why it kept it.
+  - Delete probe scripts and scratch screenshots.
+  - Ask the user whether to close the trial issues, what to do with PR #138, and whether to land phase 7's and phase 8's commits on master through a PR.
+
+**Tests that matter:** none beyond fixes from the review.
+
+**Done when:**
+- The review findings are fixed or reported.
+- The README explains how to run the runner.
+- Nothing from the trial is left running.
+
+**Verify:** None.
+
+### Log (2026-12-16, `fix(tooling): refuse symlinked screenshots and foreign port listeners in the agent runner, and document it`)
+- Shipped:
+  - Review of every destructive path. Fixed two problems:
+    - **Screenshot upload:** the result schema limited paths to `.agent-screenshots/*.png`, but the runner read the file following symlinks. A session could link `x.png` to any file, such as `.env` or `~/.ssh/*`, and the runner would publish it to the public repo. `readScreenshot` now requires the real path to be that path in the worktree, a regular file of at most 10 MB and a PNG signature. Tests cover a symlinked file, a symlinked folder and a non-PNG.
+    - **Kill by port:** `stopListeners` sent SIGTERM/SIGKILL to any process on the slot's ports. It now refuses (the slot command fails with the pid and its cwd) unless the process's cwd is inside a registered worktree other than the main checkout. `insideWorktree` has tests.
+  - `.agent-runs/` is made mode 0700 at start, because session transcripts can hold code and data. The unused `listComments` and its schema are removed from `github.ts`.
+  - README "Agent runner" section: commands and flags, labels, slots and ports, logs, what cleanup removes and keeps, the screenshot caveat and the trust boundary.
+  - Deleted: `.agent-runs/trial-console.log`, `/tmp/trial-shots`, `/tmp/agent-runner-trial`, `/tmp/wtprobe`, `/tmp/slotprobe` and the earlier phases' `/tmp/slot*-*.log` and `/tmp/verify-slot1.out`.
+- Reviewed and left as is:
+  - `slotDb.ts` drops only `sinwy_slot<n>` (`assertSlotDatabase`), only with a local `NODE_ENV` and DB host. `DB_URL` is built from the checked `POSTGRES_HOST`.
+  - `setupAgentDb.ts`: the agent roles are cluster-wide, so each `slot:up` rotates their password and rewrites the shared `~/.pgpass` entry (`host:port:*:role`) under the lock. Because PUBLIC keeps CONNECT, the roles can also connect to other local databases, such as slot 0's `bunapp`, where an earlier setup granted them table rights. This is a local dev box; noted, not changed.
+  - Worktree removal goes through `removalRefusal` twice (plan and apply), never `--force`. Only folders directly in `../Sinwy-worktrees` that git lists are removed. Branch deletion is `update-ref -d` with the expected tip, and protected branches are refused again at apply time.
+  - Remote deletion checks the tip and then deletes. GitHub has no conditional ref delete, so a push in between could still be deleted. It applies only to merged PR heads, so the window is small.
+  - `git push` is never forced and pushes only the recorded branch. master's ruleset blocks a direct push anyway.
+  - Trust boundary: the runner itself never reads comments. Sessions read the issue with `gh`, and the contract tells them to trust only the owner. Label swaps need triage rights, so outsiders can't move a ticket. A session's `comment` and PR body are still posted as the owner without review. A PR body could say `Closes #other`, but the human merges.
+  - Secrets: sessions get the runner's env, minus `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT` and plus `LD_LIBRARY_PATH`. The committed `.claude/settings.json` denies reading `.env*`, `~/.pgpass` and `/proc/*/environ`. A pattern scan of every `.jsonl` and `slot-*.log` (GitHub tokens, `sk-ant-`, Polar tokens, `whsec_`, `*SECRET=`, `*PASSWORD=`, pgpass lines, the owner's email) matched only `POLAR_SERVER=sandbox`.
+- Differs from plan: no CLAUDE.md line. The `e2e-test` skill and the contract already use `$WEB_URL` and `$BACKEND_URL`.
+- Checked in the running app:
+  - `slot.ts stop 3` with a listener on 3301 started in `/tmp` refused (exit 1) and left it running.
+  - With a listener started in a temporary worktree `../Sinwy-worktrees/0-probe`, it stopped the listener (exit 0). The probe worktree was removed.
+  - Leftovers: no listeners on slot ports, no leases, no worktrees. `state.json` holds only #133 (branch and logs, PR #138 open). Slot databases and `~/.config/sinwy/slot<n>/pg_service.conf` stay by design.
+  - Not checked: a live screenshot upload with the new check (unit tests only).
+  - `bun run verify` exited 0: 1122 + 458 + 200 tests.

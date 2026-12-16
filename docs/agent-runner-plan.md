@@ -2,7 +2,7 @@
 
 A local runner that takes the open sub-issues of a GitHub parent issue to pull requests without manual prompting. Each ticket gets a worktree. Agents post their questions on the issue, wait for an answer, plan, build one phase per fresh `claude -p` session and ship a PR. At most two tickets are built at once, and each runs its own copy of the stack (a "slot") so they don't collide.
 
-Run a phase with the `implementation-phase` skill. Finished phases and their logs are in [agent-runner-log.md](agent-runner-log.md).
+Every phase is done; how to run the runner is in the README's Agent runner section. Finished phases and their logs are in [agent-runner-log.md](agent-runner-log.md).
 
 ## Status
 
@@ -15,7 +15,7 @@ Run a phase with the `implementation-phase` skill. Finished phases and their log
 | 5 | Runner sessions, slots and loop | 4 | done | `feat(tooling): run the agent runner loop with claude sessions, slot leases, usage-limit pauses and resume` |
 | 6 | Ticket cleanup | 5 | done | `feat(tooling): add the agent runner's cleanup sweep for finished, closed and abandoned tickets` |
 | 7 | Trial run on a test parent | 6 | done | `fix(tooling): push the agent runner's branches with gh credentials, found in the trial run` |
-| 8 | Review, docs and cleanup | 7 | todo | |
+| 8 | Review, docs and cleanup | 7 | done | `fix(tooling): refuse symlinked screenshots and foreign port listeners in the agent runner, and document it` |
 
 ## Decisions
 
@@ -59,6 +59,7 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 - **Slots (phase 2):**
   - `bun run slot:up <n> <worktree>` takes about a second with a warm bun cache. `bun run slot:down <n>` keeps the database. The env map is `slotConfig` in `scripts/agents/slots.ts`.
   - The env reaches only Claude sessions' Bash commands, through `<worktree>/.claude/settings.local.json`. Anything else started for a slot (servers, manual checks) must have the env exported, for example read from that file.
+  - Stopping a slot kills a port's listener only if its `/proc/<pid>/cwd` is inside a worktree of this repo other than the main checkout; anything else fails the slot command (phase 8).
   - `slot:up` runs are serialised by `~/.config/sinwy/slot-up.lock`, because `~/.pgpass` is shared. The lease is `~/.config/sinwy/slot<n>/lease`.
   - With the slot env, `dev:seed-scenario` and `dev:simulate-polar-webhook` default to the slot's backend (`PORT`), and `dev:login-as` sets cookies for `WEB_APP_URL`. The seed scenario is `pro-org`, not `pro`. See the phase 2 log.
 - **playwright-cli sessions are per directory:** `list` and `close` from the main checkout don't see a worktree's sessions, so run them from the worktree.
@@ -90,53 +91,18 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
   - Waiting on the runner from a Claude session: background shells can't see host PIDs, but foreground `kill -0` and `kill -INT <runner.pid>` work. Follow the console file with a Monitor and match the runner's lines, not bare words like `failed` (the labels line has `agent:failed`).
 - **Screenshots:**
   - Slots seed `seed+seed-<runId>-<label>@seed-scenario.test` (`SEED_EMAIL_BASE` in `slotConfig`), so screenshots don't show the owner's address. `example.com` fails sign-up's mail check (null MX).
-  - Screenshot URLs pin the `agent-assets` commit SHA, so deleting or rewriting the branch doesn't take an image offline; only GitHub Support can purge it. #129's old image (commit `acacb58`) is still served. Phase 8's review should weigh this.
-- **Branches:** master's ruleset requires a PR (no approvals) and blocks force-push and deletion. `agent-runner` reached master through PR #130 with a merge commit; phase 7's fix commit is on local `agent-runner` only. Worktrees branch from `origin/master`, which has the skills and the contract.
+  - Screenshot URLs pin the `agent-assets` commit SHA, so deleting or rewriting the branch doesn't take an image offline; only GitHub Support can purge it. #129's old image (commit `acacb58`) is still served. Kept as is (phase 8): the README warns about it.
+  - `readScreenshot` (`github.ts`) uploads only a real PNG at its own path in the worktree: no symlinked file or folder, at most 10 MB (phase 8).
+- **Branches:** master's ruleset requires a PR (no approvals) and blocks force-push and deletion. `agent-runner` reached master through PR #130 with a merge commit; phases 7 and 8 are on local `agent-runner` only. Worktrees branch from `origin/master`, which has the skills and the contract.
+- **Runner logs:** the runner makes `.agent-runs/` mode 0700. The phase 8 scan of every log found no tokens, keys or passwords.
 - **Runner sessions (phase 3):** the contract is `scripts/agents/contract.md`; the result schema is `resultSchema(step)` in `scripts/agents/result.ts`.
-- **Trial tickets (parent #128):** #129 and #135 are closed and cleaned. #131 and #132 are closed with merged PRs #137 and #136, and keep only `agent:pr-open`. #133 is open with PR #138; its branch and state entry are kept until the PR merges. #134 has `agent:skip`. The console log of the whole trial is `.agent-runs/trial-console.log`.
+- **Trial tickets (parent #128):** #129 and #135 are closed and cleaned. #131 and #132 are closed with merged PRs #137 and #136, and keep only `agent:pr-open`. #133 is open with PR #138; its branch, logs and state entry are kept until the PR merges or the issue closes. #134 has `agent:skip`. The trial's console log was deleted in phase 8.
 - **Repo and tools:**
   - The `.claude/skills/*` symlinks are committed, so worktrees get the skills.
   - `.claude/settings.local.json` is in the repo's `.gitignore`. Worktrees branched before phase 2's commit don't ignore it.
   - Slot 0's dev database is `bunapp` (from `.env`).
-- **GitHub (login `fraxxio`, repo `fraxxio/Sinwy`, public):** sub-issues and blockers are read by `listTickets`. #73 has 28 sub-issues, 8 open.
+- **GitHub (login `fraxxio`, repo `fraxxio/Sinwy`, public):** sub-issues and blockers are read by `listTickets`. #73 has 28 sub-issues, 8 open. The runner never reads comments itself; the trust boundary for non-owner comments is the contract's prompt rule only (phase 8 log).
 - **Other shared services:**
   - Seeded users get a random `runId`, so Polar sandbox customers from different slots don't clash.
   - ngrok forwards only to 3001, and Google sign-in only allows `localhost:3000`. Agents in other slots log in with `dev:login-as` and simulate Polar webhooks.
   - Browsers don't separate `localhost` cookies by port. playwright-cli sessions have their own profiles, so this affects only the user's own browser.
-
----
-
-## Phase 8: Review, docs and cleanup
-
-**Goal:** the destructive and trust-sensitive parts have been reviewed, and the runner is documented.
-
-**Files:**
-- Destructive paths: `scripts/agents/slot.ts` (kills by port, `slot:down`), `Sinwy.Backend/scripts/slotDb.ts` (drops and migrates slot databases), `Sinwy.Backend/scripts/setupAgentDb.ts` (`~/.pgpass`, service files), `scripts/agents/worktrees.ts` (worktree add and remove, `update-ref -d`), `scripts/agents/cleanup.ts` (`planCleanup`, `applyCleanup`), `scripts/agents/github.ts` (`pushCommand`, `deleteBranch`, `uploadScreenshot` and its SHA-pinned URLs) and `scripts/agents/runner.ts` (`writeTransition`, `stopSession`, `sweep`).
-- Trust boundary: `scripts/agents/contract.md`, the comment reading in `github.ts` and the prompts in `runner.ts`.
-- Secrets in logs: `scripts/agents/claude.ts` (the env passed to sessions) and the `.jsonl` and `slot-*.log` files under `.agent-runs/`.
-- Docs: `README.md` (AI Agents section) and `CLAUDE.md`.
-- Cleanup: `.agent-runs/trial-console.log`, `/tmp/trial-shots/`, the trial issues #128–#135 and PR #138.
-
-**Steps:**
-- **Review:**
-  - Dropping databases, killing processes by port, removing worktrees, git push and branch operations, and the cleanup sweep's deletions (local and remote branches, `.agent-runs/` logs).
-  - The owner-only trust boundary for comments.
-  - Secrets in `.agent-runs/` logs.
-  - Fix what's found.
-- **Docs:**
-  - A README section: starting the runner, `--cleanup-only`, the labels and what each means, slots and their ports, where logs are and what cleanup keeps.
-  - One CLAUDE.md line on slot env if agents need it.
-- **Cleanup:**
-  - Stop every dev server started during this plan.
-  - Check that the runner's cleanup left no trial worktrees, branches or slot leases. Remove anything it kept, and report why it kept it.
-  - Delete probe scripts and scratch screenshots.
-  - Ask the user whether to close the trial issues, what to do with PR #138, and whether to land phase 7's and phase 8's commits on master through a PR.
-
-**Tests that matter:** none beyond fixes from the review.
-
-**Done when:**
-- The review findings are fixed or reported.
-- The README explains how to run the runner.
-- Nothing from the trial is left running.
-
-**Verify:** None.

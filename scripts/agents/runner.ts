@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
 	parseLines,
@@ -237,7 +237,9 @@ if (holder && holder !== process.pid && isAlive(holder)) {
 	);
 	process.exit(1);
 }
+// session logs hold whole transcripts
 await mkdir(runsDir, { recursive: true });
+await chmod(runsDir, 0o700);
 await writeFile(lockFile, `${process.pid}\n`);
 process.on("exit", () => rmSync(lockFile, { force: true }));
 
@@ -356,7 +358,8 @@ const writeTransition = async (issue: number, t: Transition) => {
 		for (const screenshot of t.comment.screenshots) {
 			urls[basename(screenshot)] = await github.uploadScreenshot(
 				issue,
-				join(worktree, screenshot),
+				worktree,
+				screenshot,
 			);
 		}
 		await github.postComment(issue, replaceScreenshots(t.comment.body, urls));

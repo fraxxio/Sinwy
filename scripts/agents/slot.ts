@@ -2,6 +2,7 @@ import {
 	lstat,
 	mkdir,
 	readFile,
+	readlink,
 	realpath,
 	rm,
 	symlink,
@@ -12,6 +13,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
 	checkWorktree,
+	insideWorktree,
 	listenerPids,
 	parseSlot,
 	slotConfig,
@@ -62,27 +64,48 @@ const signal = (pids: number[], name: NodeJS.Signals) => {
 	}
 };
 
+/** Worktrees of this repository other than the main checkout. */
+const slotWorktrees = async () => {
+	const main = await realpath(repoRoot);
+	return output(["git", "-C", repoRoot, "worktree", "list", "--porcelain"])
+		.split("\n")
+		.filter((line) => line.startsWith("worktree "))
+		.map((line) => line.slice("worktree ".length))
+		.filter((path) => path !== main);
+};
+
 const stopListeners = async ({ webPort, backendPort }: Slot) => {
 	const ports = [webPort, backendPort];
-	const listeners = () =>
-		listenerPids(output(["ss", "-ltnpH"]), ports).filter(
+	const worktrees = await slotWorktrees();
+	const listeners = async () => {
+		const pids = listenerPids(output(["ss", "-ltnpH"]), ports).filter(
 			(pid) => pid !== process.pid,
 		);
+		for (const pid of pids) {
+			const cwd = await readlink(`/proc/${pid}/cwd`).catch(() => "unknown");
+			if (!insideWorktree(cwd, worktrees)) {
+				throw new Error(
+					`Pid ${pid} on ports ${ports.join(", ")} runs in ${cwd}, not in a worktree of this repository; stop it yourself`,
+				);
+			}
+		}
+		return pids;
+	};
 
 	for (const [name, waitMs] of [
 		["SIGTERM", 10_000],
 		["SIGKILL", 3_000],
 	] as const) {
-		const pids = listeners();
+		const pids = await listeners();
 		if (pids.length === 0) return;
 		console.log(`Stopping ${pids.join(", ")} on ports ${ports.join(", ")}`);
 		signal(pids, name);
 		const deadline = Date.now() + waitMs;
-		while (listeners().length > 0 && Date.now() < deadline) {
+		while ((await listeners()).length > 0 && Date.now() < deadline) {
 			await Bun.sleep(200);
 		}
 	}
-	if (listeners().length > 0) {
+	if ((await listeners()).length > 0) {
 		throw new Error(`Ports ${ports.join(", ")} are still in use`);
 	}
 };

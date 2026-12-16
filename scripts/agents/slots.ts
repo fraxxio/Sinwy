@@ -102,6 +102,10 @@ export const listenerPids = (ssOutput: string, ports: number[]) => {
 	return [...pids];
 };
 
+/** Whether a process working in `cwd` belongs to one of the worktrees, so a slot may stop it. */
+export const insideWorktree = (cwd: string, worktrees: string[]) =>
+	worktrees.some((root) => cwd === root || cwd.startsWith(`${root}/`));
+
 export const withSlotEnv = (
 	settingsJson: string,
 	env: Record<string, string>,
