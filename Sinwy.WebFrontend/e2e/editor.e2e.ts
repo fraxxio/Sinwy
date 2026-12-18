@@ -2466,3 +2466,47 @@ test.describe("links", () => {
 		).toHaveAttribute("href", `/${org.slug}/${aboutSlug}`);
 	});
 });
+
+test.describe("accessibility names", () => {
+	const galleryPage = () => [
+		section("gallery", [
+			{
+				type: "Photos",
+				props: {
+					id: "gallery-photos",
+					gap: "medium",
+					phoneLayout: "stack",
+					items: [
+						photoBlock("photo-1", "/logo512.png"),
+						photoBlock("photo-2", ""),
+					],
+				},
+			},
+		]),
+	];
+
+	test("the Add panel exposes each block's Add button once, and canvas block wrappers carry accessible names", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create(galleryPage());
+		await editor.open(pageId);
+
+		await expect(
+			editor.drawer.getByRole("button", { name: "Add Photos", exact: true }),
+		).toHaveCount(1);
+
+		await expect(editor.block("gallery-photos")).toHaveAttribute(
+			"aria-label",
+			"Photos",
+		);
+		await expect(editor.block("photo-1")).toHaveAttribute(
+			"aria-label",
+			"Photo 1",
+		);
+		await expect(editor.block("photo-2")).toHaveAttribute(
+			"aria-label",
+			"Photo 2",
+		);
+	});
+});

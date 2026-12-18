@@ -1,4 +1,5 @@
 import { type Overrides, Puck, useGetPuck } from "@puckeditor/core";
+import type { BlockNode } from "@sinwy/shared";
 import {
 	type ReactNode,
 	useLayoutEffect,
@@ -7,6 +8,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { setCanvasZoom } from "./BlockChrome";
+import { breadcrumb } from "./block-actions";
 import { usePuck } from "./editor-config";
 
 let canvasDocument: Document | null = null;
@@ -47,6 +49,25 @@ export const canvasOverrides: Partial<Overrides> = {
 	iframe: (props) => <CanvasFrame {...props} />,
 };
 
+function CanvasAriaLabels() {
+	const doc = useCanvasDocument();
+	const content = usePuck((s) => s.appState.data.content as BlockNode[]);
+
+	useLayoutEffect(() => {
+		if (!doc) return;
+		for (const el of doc.querySelectorAll<HTMLElement>(
+			"[data-puck-component]",
+		)) {
+			const id = el.getAttribute("data-puck-component");
+			if (!id) continue;
+			const label = breadcrumb(content, id)?.own;
+			if (label) el.setAttribute("aria-label", label);
+		}
+	}, [doc, content]);
+
+	return null;
+}
+
 /** Puck's own canvas isn't exported: this one sizes the preview to the viewport and scales it down to fit. */
 export function EditorCanvas() {
 	const getPuck = useGetPuck();
@@ -84,6 +105,7 @@ export function EditorCanvas() {
 					getPuck().dispatch({ type: "setUi", ui: { itemSelector: null } });
 			}}
 		>
+			<CanvasAriaLabels />
 			<div ref={ref} className="pointer-events-none size-full">
 				<div
 					className="pointer-events-auto mx-auto"
