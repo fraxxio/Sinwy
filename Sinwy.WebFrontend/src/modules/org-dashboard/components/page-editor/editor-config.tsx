@@ -13,7 +13,12 @@ import {
 import { puckConfigFrom } from "#/shared/components/page-builder/puck-config";
 import { FirstRunBlocks } from "./BlockDrawer";
 import { labelWithin, ROOT_ZONE } from "./block-actions";
-import { lockedField, serviceIdsField, usePuck } from "./editor-fields";
+import {
+	decorativeField,
+	lockedField,
+	serviceIdsField,
+	usePuck,
+} from "./editor-fields";
 import { imageField } from "./image-field";
 import { linkField } from "./link-field";
 
@@ -83,6 +88,7 @@ export const editorConfig = withLockedFields(
 	puckConfigFrom(BLOCKS, BLOCK_RENDERS, {
 		customFields: {
 			serviceIds: serviceIdsField,
+			decorative: decorativeField,
 			image: imageField,
 			link: linkField,
 		},

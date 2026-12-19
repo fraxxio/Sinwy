@@ -14,7 +14,7 @@ const SERVICE_PICKER: CustomFieldUi = {
 
 describe("puckConfigFrom", () => {
 	const editor = puckConfigFrom(BLOCKS, BLOCK_RENDERS, {
-		customFields: { serviceIds: SERVICE_PICKER },
+		customFields: { serviceIds: SERVICE_PICKER, decorative: SERVICE_PICKER },
 	});
 
 	test("every block and every prop of the manifest has a Puck field", () => {

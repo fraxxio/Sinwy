@@ -112,7 +112,8 @@ const Image = defineBlock({
 	group: "content",
 	fields: {
 		src: field.image({ label: "Photo", required: true }),
-		alt: field.text({ label: "Description (for screen readers)" }),
+		alt: field.text({ label: "Description", required: true }),
+		decorative: field.decorative({ label: "Decorative" }),
 		aspect: field.select({
 			label: "Shape",
 			options: [

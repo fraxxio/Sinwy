@@ -142,12 +142,14 @@ function Segmented({
 
 function PhotoDescriptionHint() {
 	const hasPhoto = usePuck((s) => Boolean(s.selectedItem?.props["src"]));
+	const isDecorative = usePuck((s) =>
+		Boolean(s.selectedItem?.props["decorative"]),
+	);
+	if (!hasPhoto || isDecorative) return null;
 	return (
-		hasPhoto && (
-			<p className="text-muted-foreground text-xs">
-				Describe the photo for people who can't see it.
-			</p>
-		)
+		<p className="text-muted-foreground text-xs">
+			Describe the photo for people who can't see it.
+		</p>
 	);
 }
 
@@ -411,6 +413,42 @@ export const serviceIdsField: CustomFieldUi = {
 			onChange={onChange}
 			readOnly={readOnly}
 		/>
+	),
+};
+
+function DecorativeCheckbox({
+	value,
+	onChange,
+	readOnly,
+}: {
+	value: unknown;
+	onChange: (value: boolean) => void;
+	readOnly?: boolean | undefined;
+}) {
+	const hasSrc = usePuck((s) => Boolean(s.selectedItem?.props["src"]));
+	const id = useId();
+	if (!hasSrc) return null;
+	return (
+		<EditorField label="">
+			<div className="flex items-center gap-2">
+				<Checkbox
+					id={id}
+					checked={Boolean(value)}
+					onCheckedChange={(checked) => onChange(Boolean(checked))}
+					disabled={readOnly}
+				/>
+				<Label htmlFor={id} className="text-sm font-normal cursor-pointer">
+					This photo is decorative — no description needed
+				</Label>
+			</div>
+		</EditorField>
+	);
+}
+
+export const decorativeField: CustomFieldUi = {
+	type: "custom",
+	render: ({ value, onChange, readOnly }) => (
+		<DecorativeCheckbox value={value} onChange={onChange} readOnly={readOnly} />
 	),
 };
 
