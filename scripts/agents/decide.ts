@@ -396,6 +396,18 @@ export const transition = ({
 					logPath,
 				);
 			}
+			try {
+				if (remainingPhases(planAfter).length === 0) {
+					throw new Error("the plan has no todo phases");
+				}
+			} catch (error) {
+				return failedTransition(
+					issue,
+					step,
+					`the plan step wrote a plan the runner can't use: ${error instanceof Error ? error.message : String(error)}`,
+					logPath,
+				);
+			}
 			return {
 				outcome: "next",
 				slot: "keep",

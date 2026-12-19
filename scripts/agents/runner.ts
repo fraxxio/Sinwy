@@ -44,6 +44,7 @@ import {
 	createWorktree,
 	currentBranch,
 	defaultBase,
+	discardPlan,
 	fetchMaster,
 	findWorktree,
 	readPlan,
@@ -392,6 +393,14 @@ const finishStep = async (
 		...(planAfter === undefined ? {} : { planAfter }),
 	});
 	try {
+		// A plan left by the questions step would make the runner skip planning.
+		if (
+			entry.worktree &&
+			entry.session?.step === "questions" &&
+			entry.session.planBefore === undefined
+		) {
+			await discardPlan(entry.worktree, issue);
+		}
 		await writeTransition(issue, outcome);
 	} catch (error) {
 		outcome = transition({
@@ -550,7 +559,9 @@ const startStep = async (
 			activeMs: 0,
 			started: false,
 			planBefore:
-				step === "phase" ? await readPlan(entry.worktree, issue) : undefined,
+				step === "phase" || step === "questions"
+					? await readPlan(entry.worktree, issue)
+					: undefined,
 		};
 		await save();
 		launch(issue);

@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Ticket questions
 
-The argument is the issue number, `<N>`. You run under the agent runner's contract: you write the comment, the runner posts it. Don't change tracked files; this step only reads.
+The argument is the issue number, `<N>`. You run under the agent runner's contract: you write the comment, the runner posts it. This step only reads: create no files except screenshots and server logs. Don't write the ticket's plan, even as a draft; a later step does that.
 
 1. **Read the ticket.**
    - The issue and its comments: `gh issue view <N> --comments`.

@@ -78,6 +78,7 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
   - `rate_limit_event` carries `rate_limit_info` with `status`, `resetsAt` (epoch seconds), `rateLimitType` (`five_hour` seen) and `overageStatus`. Only `status: "allowed"` has been seen; per the docs, `rejected` is a hit limit (see the phase 5 log).
 - **Runner loop (phase 5):**
   - `tick()` in `runner.ts` loads tickets, then `tickPlan` (`loop.ts`) gives `resume`, `abandon` and the `decide` result. All state changes go through `serial()`, and nested `serial` calls deadlock. Sessions run outside it. See the phase 5 log.
+  - The plan file decides a ticket's next step, so the runner deletes a plan the questions step wrote, and fails a plan step whose `## Status` table it can't read or that has no `todo` phase.
   - `.agent-runs/state.json` (`state.ts`): `tickets[N]` holds `worktree`, `branch`, `base`, `adopted` (found, not made), `pr` and `session`, plus `slots` (`{ slot, issue }`) and `pausedUntil`. A lease is busy iff its ticket has a `session`. Logs are in `.agent-runs/<N>/`: `<ts>-<step>[-resume].jsonl` and `<ts>-slot-<up|stop|down>.log`.
   - Every GitHub write has now run for real. `git push` goes through `pushCommand` (`github.ts`), which uses `gh`'s token, because git's own `cache` helper expires and nothing can answer a prompt (phase 7 log).
   - Trial timings on `claude-sonnet-4-6`: questions 2–3.5 min, plan about 45 s, a small phase 1–5 min, ship about 1 min. A small ticket costs about $0.5–1 in total. `slot:up` takes about 2 s.
