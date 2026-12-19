@@ -177,6 +177,15 @@ export const field = {
 		default: options.default ?? [],
 	}),
 
+	/** Whether this image is decorative and needs no description. */
+	decorative: (options: Meta): CustomField<"decorative", boolean> => ({
+		...meta(options),
+		kind: "decorative",
+		custom: true,
+		default: false,
+		schema: z.boolean(),
+	}),
+
 	/** The org's services to list, in order; empty lists them all. */
 	serviceIds: (options: Meta): CustomField<"serviceIds", string[]> => ({
 		...meta(options),

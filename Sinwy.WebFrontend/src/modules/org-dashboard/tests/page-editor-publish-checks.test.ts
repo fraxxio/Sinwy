@@ -81,14 +81,17 @@ describe("publishIssues", () => {
 				items: [
 					added("Heading", "heading", { text: "Our story" }),
 					added("RichText", "text", { content: "<p>Since 2012.</p>" }),
-					added("Image", "image", { src: "https://example.com/a.jpg" }),
+					added("Image", "image", {
+						src: "https://example.com/a.jpg",
+						alt: "Our salon",
+					}),
 					added("Button", "button", { label: "Call us", href: "tel:+123" }),
 				],
 			}),
 			added("Photos", "photos", {
 				items: [
-					added("Image", "a", { src: "/a.jpg" }),
-					added("Image", "b", { src: "/b.jpg" }),
+					added("Image", "a", { src: "/a.jpg", alt: "Team photo" }),
+					added("Image", "b", { src: "/b.jpg", alt: "Studio" }),
 				],
 			}),
 		];
@@ -188,6 +191,50 @@ describe("publishIssues", () => {
 				}),
 			];
 			expect(publishIssues(content, destinations)).toEqual([]);
+		});
+	});
+
+	describe("Image alt text", () => {
+		it("warns Has no description when a photo is set but description is empty", () => {
+			const content = [
+				added("Section", "section", {
+					items: [
+						added("Image", "image", { src: "https://example.com/a.jpg" }),
+					],
+				}),
+			];
+			expect(publishIssues(content, nowhere)).toEqual([
+				{
+					id: "image",
+					block: "Photo in Section",
+					problem: "Has no description",
+				},
+			]);
+		});
+
+		it("suppresses the alt warning when decorative is true", () => {
+			const content = [
+				added("Section", "section", {
+					items: [
+						added("Image", "image", {
+							src: "https://example.com/a.jpg",
+							decorative: true,
+						}),
+					],
+				}),
+			];
+			expect(publishIssues(content, nowhere)).toEqual([]);
+		});
+
+		it("shows only Has no photo when src is empty, not Has no description", () => {
+			const content = [
+				added("Section", "section", {
+					items: [added("Image", "image")],
+				}),
+			];
+			expect(publishIssues(content, nowhere)).toEqual([
+				{ id: "image", block: "Photo in Section", problem: "Has no photo" },
+			]);
 		});
 	});
 });
