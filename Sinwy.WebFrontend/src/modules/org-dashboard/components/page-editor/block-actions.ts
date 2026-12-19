@@ -192,7 +192,11 @@ export function labelWithin(
 	return around ? `${label} in ${around}` : label;
 }
 
-export type Breadcrumb = { parent: string | null; own: string };
+export type Breadcrumb = {
+	parent: string | null;
+	own: string;
+	isPhotoSlot: boolean;
+};
 
 /** The action bar's name for a block: the parent's canvas name, if any, and its own name, with a photo in Photos numbered as the panel lists it. */
 export function breadcrumb(
@@ -206,6 +210,7 @@ export function breadcrumb(
 	return {
 		parent: parent && canvasLabel(content, parent.props.id, blocks),
 		own: ownName(block, parent, blocks),
+		isPhotoSlot: parent?.type === "Photos",
 	};
 }
 

@@ -591,18 +591,25 @@ describe("breadcrumb", () => {
 		expect(crumbs("section-1")).toEqual({
 			parent: null,
 			own: "Section · Find us",
+			isPhotoSlot: false,
 		});
-		expect(crumbs("gallery")).toEqual({ parent: null, own: "Section" });
+		expect(crumbs("gallery")).toEqual({
+			parent: null,
+			own: "Section",
+			isPhotoSlot: false,
+		});
 	});
 
 	it("names a block inside a titled Section without the “in …” suffix", () => {
 		expect(crumbs("heading-1")).toEqual({
 			parent: "Section · Find us",
 			own: "Heading",
+			isPhotoSlot: false,
 		});
 		expect(crumbs("image-1")).toEqual({
 			parent: "Columns in Find us",
 			own: "Photo",
+			isPhotoSlot: false,
 		});
 	});
 
@@ -610,10 +617,12 @@ describe("breadcrumb", () => {
 		expect(crumbs("gallery-photos-b")).toEqual({
 			parent: "Photos",
 			own: "Photo 2",
+			isPhotoSlot: true,
 		});
 		expect(crumbs("titled-photos-a")).toEqual({
 			parent: "Photos in Our salon",
 			own: "Photo 1",
+			isPhotoSlot: true,
 		});
 	});
 
@@ -621,10 +630,12 @@ describe("breadcrumb", () => {
 		expect(crumbs("gallery-photos")).toEqual({
 			parent: "Section",
 			own: "Photos",
+			isPhotoSlot: false,
 		});
 		expect(crumbs("titled-photos")).toEqual({
 			parent: "Section · Our salon",
 			own: "Photos",
+			isPhotoSlot: false,
 		});
 	});
 
