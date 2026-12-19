@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { branchName, removalRefusal } from "../worktrees";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+	branchName,
+	discardPlan,
+	readPlan,
+	removalRefusal,
+} from "../worktrees";
 
 const facts = {
 	mainCheckout: "/repos/Sinwy",
@@ -7,6 +15,23 @@ const facts = {
 	registered: ["/repos/Sinwy", "/repos/Sinwy-worktrees/12-fix-copy"],
 	status: "",
 };
+
+describe("discardPlan", () => {
+	test("removes only the ticket's plan, and is fine without one", async () => {
+		const worktree = await mkdtemp(join(tmpdir(), "agent-plan-"));
+		try {
+			await mkdir(join(worktree, "docs"));
+			await writeFile(join(worktree, "docs/issue-7-plan.md"), "seven");
+			await writeFile(join(worktree, "docs/issue-8-plan.md"), "eight");
+			await discardPlan(worktree, 7);
+			await discardPlan(worktree, 7);
+			expect(await readPlan(worktree, 7)).toBeUndefined();
+			expect(await readPlan(worktree, 8)).toBe("eight");
+		} finally {
+			await rm(worktree, { recursive: true, force: true });
+		}
+	});
+});
 
 describe("removalRefusal", () => {
 	test("allows a clean worktree of this repository in the worktrees folder", () => {

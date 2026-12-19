@@ -68,7 +68,7 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
 - **Already isolated:** `.storage`, `.emails`, `.playwright-cli/` (including `dev:login-as` storage state), `.verify.log` and server logs live inside the worktree. `STORAGE_LOCAL_DIR` and `EMAIL_OUTBOX_DIR` resolve against `Sinwy.Backend/`.
 - **Env overrides win over `.env` files.** Backend `lib/appConfig.ts` and frontend `src/shared/lib/appConfig.ts` load their `.env` files with `dotenv`, which leaves variables that are already set alone. The frontend reads `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` and `BACKEND_URL` from `.env.local`/`.env`, and the vite proxy targets `BACKEND_URL`.
 - **`claude -p` (CLI 2.1.148), probed:**
-  - `--json-schema` puts the result in `structured_output`. This works with `--output-format json` and with `stream-json --verbose`, where the last line is `type: "result"`. `stream-json` also emits `rate_limit_event` lines.
+  - `--json-schema` puts the result in `structured_output`. This works with `--output-format json` and with `stream-json --verbose`, where the last line is `type: "result"`. `stream-json` also emits `rate_limit_event` lines. A background task that ends after the answer adds another `result` line without one, and a background command that never ends keeps `claude -p` alive. So the runner keeps the last `result` that has an answer, and stops the process 10 s after it.
   - A user-only skill (`disable-model-invocation: true`) runs headless when the prompt is `/<name> <args>`.
   - `env` in `<cwd>/.claude/settings.local.json` reaches the Bash tool's commands.
   - `--permission-mode auto` works headless. Refused calls are listed in `permission_denials`, and the session goes on. In the probe it refused `echo $SLOT_PROBE` (printing an env var).
@@ -78,6 +78,7 @@ Verified facts and gotchas the remaining phases rely on. Don't check them again.
   - `rate_limit_event` carries `rate_limit_info` with `status`, `resetsAt` (epoch seconds), `rateLimitType` (`five_hour` seen) and `overageStatus`. Only `status: "allowed"` has been seen; per the docs, `rejected` is a hit limit (see the phase 5 log).
 - **Runner loop (phase 5):**
   - `tick()` in `runner.ts` loads tickets, then `tickPlan` (`loop.ts`) gives `resume`, `abandon` and the `decide` result. All state changes go through `serial()`, and nested `serial` calls deadlock. Sessions run outside it. See the phase 5 log.
+  - The plan file decides a ticket's next step, so the runner deletes a plan the questions step wrote, and fails a plan step whose `## Status` table it can't read or that has no `todo` phase.
   - `.agent-runs/state.json` (`state.ts`): `tickets[N]` holds `worktree`, `branch`, `base`, `adopted` (found, not made), `pr` and `session`, plus `slots` (`{ slot, issue }`) and `pausedUntil`. A lease is busy iff its ticket has a `session`. Logs are in `.agent-runs/<N>/`: `<ts>-<step>[-resume].jsonl` and `<ts>-slot-<up|stop|down>.log`.
   - Every GitHub write has now run for real. `git push` goes through `pushCommand` (`github.ts`), which uses `gh`'s token, because git's own `cache` helper expires and nothing can answer a prompt (phase 7 log).
   - Trial timings on `claude-sonnet-4-6`: questions 2–3.5 min, plan about 45 s, a small phase 1–5 min, ship about 1 min. A small ticket costs about $0.5–1 in total. `slot:up` takes about 2 s.

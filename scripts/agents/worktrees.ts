@@ -1,4 +1,4 @@
-import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { planPath } from "./plan";
 
@@ -16,6 +16,9 @@ export const readPlan = async (worktree: string | undefined, issue: number) =>
 	worktree
 		? readFile(join(worktree, planPath(issue)), "utf8").catch(() => undefined)
 		: undefined;
+
+export const discardPlan = (worktree: string, issue: number) =>
+	rm(join(worktree, planPath(issue)), { force: true });
 
 export const branchName = (issue: number, title: string) => {
 	const slug = title

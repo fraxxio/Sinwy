@@ -90,11 +90,19 @@ const usageLimit = (resetsAt: number | undefined): SessionOutcome =>
 		? { kind: "usage-limit" }
 		: { kind: "usage-limit", resetsAt };
 
+const isAnswer = (result: z.infer<typeof resultMessage>) =>
+	result.structured_output != null && result.is_error !== true;
+
+const hasAnswer = (messages: unknown[]) =>
+	matching(messages, resultMessage).some(isAnswer);
+
 export const parseSession = (
 	messages: unknown[],
 	step: Step,
 ): SessionOutcome => {
-	const result = matching(messages, resultMessage).at(-1);
+	const results = matching(messages, resultMessage);
+	// A background task that ends after the answer adds a result without one.
+	const result = results.findLast(isAnswer) ?? results.at(-1);
 	const rejected = matching(messages, rateLimitEvent)
 		.filter((event) => event.rate_limit_info.status === "rejected")
 		.at(-1);
@@ -105,7 +113,7 @@ export const parseSession = (
 			: { kind: "incomplete" };
 	}
 
-	if (result.structured_output != null && result.is_error !== true) {
+	if (isAnswer(result)) {
 		const parsed = resultSchema(step).safeParse(result.structured_output);
 		if (parsed.success) return { kind: "result", result: parsed.data };
 		return {
@@ -152,6 +160,7 @@ export type SessionRun = {
 };
 
 const stopGraceMs = 10_000;
+const answerGraceMs = 10_000;
 
 export const runSession = async ({
 	args,
@@ -159,12 +168,15 @@ export const runSession = async ({
 	logPath,
 	timeoutMs,
 	signal,
+	exitGraceMs = answerGraceMs,
 }: {
 	args: string[];
 	cwd: string;
 	logPath: string;
 	timeoutMs: number;
 	signal: AbortSignal;
+	/** How long the process may keep running after its answer. */
+	exitGraceMs?: number;
 }): Promise<SessionRun> => {
 	await mkdir(dirname(logPath), { recursive: true });
 	const log = Bun.file(logPath).writer();
@@ -199,10 +211,21 @@ export const runSession = async ({
 
 	const decoder = new TextDecoder();
 	let output = "";
+	let partialLine = "";
+	let exitTimer: ReturnType<typeof setTimeout> | undefined;
 	const collect = async () => {
 		for await (const chunk of proc.stdout) {
-			output += decoder.decode(chunk, { stream: true });
+			const text = decoder.decode(chunk, { stream: true });
+			output += text;
 			log.write(chunk);
+			if (exitTimer) continue;
+			const lines = (partialLine + text).split("\n");
+			partialLine = lines.pop() ?? "";
+			if (hasAnswer(parseLines(lines.join("\n")))) {
+				// A background command the session left running keeps claude alive.
+				clearTimeout(timer);
+				exitTimer = setTimeout(stop, exitGraceMs);
+			}
 		}
 	};
 	const [, stderr, exitCode] = await Promise.all([
@@ -211,6 +234,7 @@ export const runSession = async ({
 		proc.exited,
 	]);
 	clearTimeout(timer);
+	clearTimeout(exitTimer);
 	signal.removeEventListener("abort", onAbort);
 	if (stderr.trim()) {
 		log.write(`${JSON.stringify({ type: "runner_stderr", text: stderr })}\n`);

@@ -416,6 +416,21 @@ describe("transition", () => {
 		).toBe("failed");
 	});
 
+	test("a plan step whose plan can't be worked through fails", () => {
+		for (const planAfter of [
+			"# Plan\n\n## Status table\n| Step | Status |\n|---|---|\n| Fix 1 | todo |\n",
+			planWith("done"),
+		]) {
+			const t = transition({
+				...base,
+				step: "plan",
+				result: result({}),
+				planAfter,
+			});
+			expect(t).toMatchObject({ outcome: "failed", label: label.failed });
+		}
+	});
+
 	test("a phase step must mark a phase done", () => {
 		const progressed = transition({
 			...base,
