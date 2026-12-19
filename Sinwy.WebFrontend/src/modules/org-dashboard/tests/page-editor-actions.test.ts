@@ -891,14 +891,31 @@ describe("placementFor", () => {
 
 	it("wraps a block the top level refuses in a new Section", () => {
 		expect(placementFor(page(), "Image", null)).toEqual({
-			zone: ROOT_ZONE,
-			index: 2,
-			wrap: true,
+			zone: "s2:items",
+			index: 0,
 		});
 		const withHero = [block("Hero", "hero-1", { items: [] }), ...page()];
 		expect(
 			placementFor(withHero, "Image", { zone: ROOT_ZONE, index: 0 }),
 		).toEqual({ zone: ROOT_ZONE, index: 1, wrap: true });
+		expect(
+			placementFor([block("Hero", "hero-1", { items: [] })], "Image", null),
+		).toEqual({ zone: ROOT_ZONE, index: 1, wrap: true });
+	});
+
+	it("nothing selected goes into last Section", () => {
+		expect(placementFor(page(), "Photos", null)).toEqual({
+			zone: "s2:items",
+			index: 0,
+		});
+		expect(placementFor(page(), "Columns", null)).toEqual({
+			zone: "s2:items",
+			index: 0,
+		});
+		expect(placementFor(page(), "Hero", null)).toEqual({
+			zone: ROOT_ZONE,
+			index: 2,
+		});
 	});
 });
 
@@ -947,7 +964,19 @@ describe("addHint", () => {
 		const placement = placementFor(content, type, selected);
 		const item =
 			selected && zoneContent(content, selected.zone)?.[selected.index];
-		if (!item) return ["at the end of the page"];
+		if (!item) {
+			if (placement.zone !== ROOT_ZONE) {
+				const parentId = placement.zone.slice(
+					0,
+					placement.zone.lastIndexOf(":"),
+				);
+				const parent = zoneContent(content, ROOT_ZONE)?.find(
+					(b) => b.props.id === parentId,
+				);
+				if (parent) return [`at the end of ${named(content, parent)}`];
+			}
+			return ["at the end of the page"];
+		}
 		if (placement.zone.startsWith(`${item.props.id}:`))
 			return [`at the end of ${named(content, item)}`];
 		const before = zoneContent(content, placement.zone)?.[placement.index - 1];
@@ -988,7 +1017,8 @@ describe("addHint", () => {
 				]),
 			),
 		).toEqual({
-			nothing: "Add puts a block at the end of the page.",
+			nothing:
+				"Add puts a block at the end of the Section, or at the end of the page if it can't go there.",
 			"a titled Section":
 				"Add puts a block at the end of “Section · About the salon”, or after it if the block can't go inside.",
 			"an untitled Section":
