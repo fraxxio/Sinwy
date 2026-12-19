@@ -240,7 +240,9 @@ function DrawerCard({ type }: { type: string }) {
 	/** `Drawer.Item` renders its content twice; the copy left behind while dragging is hidden from screen readers. */
 	const hideBackgroundCopy = (element: HTMLDivElement | null) => {
 		const copy = element?.closest<HTMLElement>('[class*="Drawer-draggableBg"]');
-		if (copy) copy.inert = true;
+		if (!copy) return;
+		copy.inert = true;
+		copy.setAttribute("aria-hidden", "true");
 	};
 	return (
 		<div
