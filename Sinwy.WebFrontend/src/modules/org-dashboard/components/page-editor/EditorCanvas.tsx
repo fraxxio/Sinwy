@@ -55,14 +55,22 @@ function CanvasAriaLabels() {
 
 	useLayoutEffect(() => {
 		if (!doc) return;
-		for (const el of doc.querySelectorAll<HTMLElement>(
-			"[data-puck-component]",
-		)) {
-			const id = el.getAttribute("data-puck-component");
-			if (!id) continue;
-			const label = breadcrumb(content, id)?.own;
-			if (label) el.setAttribute("aria-label", label);
-		}
+		const label = () => {
+			for (const el of doc.querySelectorAll("[data-puck-component]")) {
+				const id = el.getAttribute("data-puck-component");
+				const name = id && breadcrumb(content, id)?.own;
+				if (name && el.getAttribute("aria-label") !== name)
+					el.setAttribute("aria-label", name);
+			}
+		};
+		label();
+		// Puck marks a new block's element after this effect has run.
+		const observer = new MutationObserver(label);
+		observer.observe(doc, {
+			subtree: true,
+			attributeFilter: ["data-puck-component"],
+		});
+		return () => observer.disconnect();
 	}, [doc, content]);
 
 	return null;

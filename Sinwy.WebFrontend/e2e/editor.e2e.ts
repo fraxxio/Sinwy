@@ -2468,6 +2468,8 @@ test.describe("links", () => {
 });
 
 test.describe("accessibility names", () => {
+	test.use({ seed: "accessibility" });
+
 	const galleryPage = () => [
 		section("gallery", [
 			{
@@ -2495,6 +2497,16 @@ test.describe("accessibility names", () => {
 		await expect(
 			editor.drawer.getByRole("button", { name: "Add Photos", exact: true }),
 		).toHaveCount(1);
+		const hiddenAdd = editor.drawer.locator(
+			'[aria-hidden="true"] button[aria-label="Add Photos"]',
+		);
+		await expect(hiddenAdd).toHaveCount(1);
+		expect(
+			await hiddenAdd.evaluate((button: HTMLElement) => {
+				button.focus();
+				return document.activeElement === button;
+			}),
+		).toBe(false);
 
 		await expect(editor.block("gallery-photos")).toHaveAttribute(
 			"aria-label",
@@ -2508,5 +2520,23 @@ test.describe("accessibility names", () => {
 			"aria-label",
 			"Photo 2",
 		);
+	});
+
+	test("blocks added while editing get names too", async ({
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create(galleryPage());
+		await editor.open(pageId);
+
+		await editor.drawer
+			.getByRole("button", { name: "Add Photos", exact: true })
+			.click();
+		await expect(
+			editor.canvas.locator('[data-puck-component][aria-label="Photos"]'),
+		).toHaveCount(2);
+		await expect(
+			editor.canvas.locator("[data-puck-component]:not([aria-label])"),
+		).toHaveCount(0);
 	});
 });
