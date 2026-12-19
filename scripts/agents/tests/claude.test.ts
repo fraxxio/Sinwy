@@ -1,9 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	childEnv,
 	parseLines,
 	parseSession,
 	resumePrompt,
+	runSession,
 	sessionArgs,
 } from "../claude";
 
@@ -55,6 +59,22 @@ describe("parseSession", () => {
 			expect(outcome.summary).toContain("without a structured result");
 			expect(outcome.summary).toContain("I finished, here is prose.");
 		}
+	});
+
+	test("keeps the answer when a background task ends after it", () => {
+		const outcome = parseSession(
+			[
+				result({
+					structured_output: { status: "done", summary: "Nothing to decide" },
+				}),
+				result({ result: "That background task doesn't matter." }),
+			],
+			"questions",
+		);
+		expect(outcome).toEqual({
+			kind: "result",
+			result: { status: "done", summary: "Nothing to decide" },
+		});
 	});
 
 	test("treats a structured result that breaks the step's rules as failed", () => {
@@ -140,6 +160,51 @@ describe("parseSession", () => {
 			),
 		].join("\n");
 		expect(parseSession(parseLines(output), "questions").kind).toBe("result");
+	});
+});
+
+describe("runSession", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "agent-session-"));
+	afterAll(() => rm(dir, { recursive: true, force: true }));
+
+	const run = (script: string, timeoutMs: number) =>
+		runSession({
+			args: [process.execPath, "-e", script],
+			cwd: dir,
+			logPath: join(dir, "session.jsonl"),
+			timeoutMs,
+			signal: new AbortController().signal,
+			exitGraceMs: 50,
+		});
+	const hang = "setInterval(() => {}, 1000);";
+
+	test("stops a process that stays alive after its answer", async () => {
+		const answer = JSON.stringify(
+			result({
+				structured_output: { status: "done", summary: "Nothing to decide" },
+			}),
+		);
+		const [start, end] = [answer.slice(0, 40), `${answer.slice(40)}\n`];
+		const ended = await run(
+			`process.stdout.write(${JSON.stringify(start)});
+			setTimeout(() => process.stdout.write(${JSON.stringify(end)}), 50);
+			${hang}`,
+			4_000,
+		);
+		expect(ended.timedOut).toBe(false);
+		expect(ended.aborted).toBe(false);
+		expect(parseSession(parseLines(ended.output), "questions").kind).toBe(
+			"result",
+		);
+	});
+
+	test("a result without an answer doesn't stop the process early", async () => {
+		const prose = `${JSON.stringify(result({ result: "Still working" }))}\n`;
+		const ended = await run(
+			`process.stdout.write(${JSON.stringify(prose)}); ${hang}`,
+			500,
+		);
+		expect(ended.timedOut).toBe(true);
 	});
 });
 
