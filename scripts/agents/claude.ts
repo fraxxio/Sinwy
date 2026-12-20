@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
@@ -149,6 +150,42 @@ export const childEnv = (env: Record<string, string | undefined>) => {
 		.filter(Boolean)
 		.join(":");
 	return libraryPath ? { ...rest, LD_LIBRARY_PATH: libraryPath } : rest;
+};
+
+const authStatus = z.object({
+	loggedIn: z.boolean(),
+	email: z.string().optional(),
+	orgId: z.string().optional(),
+});
+
+/** A hash of the logged-in account, or undefined when it can't be told. */
+export const accountId = (status: unknown) => {
+	const parsed = authStatus.safeParse(status);
+	if (!parsed.success || !parsed.data.loggedIn) return undefined;
+	const { email, orgId } = parsed.data;
+	if (!email && !orgId) return undefined;
+	return createHash("sha256")
+		.update(`${email ?? ""}\n${orgId ?? ""}`)
+		.digest("hex")
+		.slice(0, 16);
+};
+
+export const currentAccount = async () => {
+	try {
+		const proc = Bun.spawn(["claude", "auth", "status", "--json"], {
+			env: childEnv(process.env),
+			stdin: "ignore",
+			stdout: "pipe",
+			stderr: "ignore",
+		});
+		const [output, exitCode] = await Promise.all([
+			new Response(proc.stdout).text(),
+			proc.exited,
+		]);
+		return exitCode === 0 ? accountId(JSON.parse(output)) : undefined;
+	} catch {
+		return undefined;
+	}
 };
 
 export type SessionRun = {

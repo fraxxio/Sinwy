@@ -147,7 +147,7 @@ bun run agents <parent issue> --base <ref>   # branch new tickets from <ref> ins
 bun run agents --cleanup-only             # only clean up finished tickets (no parent needed)
 ```
 
-It needs the [one-time setup](#one-time-setup), `gh auth login` and a logged-in `claude` CLI. A rerun resumes from the labels and worktrees, including sessions stopped by Ctrl+C or a usage limit. Only one runner runs at a time (`.agent-runs/runner.pid`).
+It needs the [one-time setup](#one-time-setup), `gh auth login` and a logged-in `claude` CLI. A rerun resumes from the labels and worktrees, including sessions stopped by Ctrl+C or a usage limit. A usage-limit pause ends early when `claude` is logged in to another account. Only one runner runs at a time (`.agent-runs/runner.pid`).
 
 Tickets are taken in the parent's order. A ticket that GitHub marks as blocked by an open issue isn't built until the blocker closes, but its questions may run. You drive a ticket with labels; the runner sets the rest:
 

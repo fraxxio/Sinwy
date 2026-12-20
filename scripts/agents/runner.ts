@@ -3,6 +3,7 @@ import { rmSync } from "node:fs";
 import { chmod, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
+	currentAccount,
 	parseLines,
 	parseSession,
 	runSession,
@@ -29,7 +30,7 @@ import {
 	transition,
 } from "./decide";
 import { createGithub, pushCommand } from "./github";
-import { tickPlan } from "./loop";
+import { pauseEnd, tickPlan } from "./loop";
 import { planPath } from "./plan";
 import type { Step, StepResult } from "./result";
 import {
@@ -442,6 +443,7 @@ const sessionEnded = async (issue: number, run: SessionRun) => {
 			state.pausedUntil ?? 0,
 			resetsAt + resetMarginMs,
 		);
+		state.pausedAccount = await currentAccount();
 		await save();
 		say(
 			`#${issue} ${session.step} stopped at a usage limit; no new sessions until ${time(state.pausedUntil)}`,
@@ -620,10 +622,22 @@ const sweep = async (tickets: Ticket[]) => {
 const tick = async () => {
 	const tickets = await loadTickets();
 	const now = Date.now();
-	if (state.pausedUntil !== undefined && now >= state.pausedUntil) {
+	const ended = pauseEnd(
+		state,
+		now,
+		state.pausedAccount && now < (state.pausedUntil ?? 0)
+			? await currentAccount()
+			: undefined,
+	);
+	if (ended) {
 		state.pausedUntil = undefined;
+		state.pausedAccount = undefined;
 		await save();
-		say("The usage limit has reset; resuming");
+		say(
+			ended === "reset"
+				? "The usage limit has reset; resuming"
+				: "Claude is logged in to another account; resuming",
+		);
 	}
 
 	const plan = tickPlan({ tickets, state, live: new Set(live.keys()), now });
