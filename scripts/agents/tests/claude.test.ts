@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	accountId,
 	childEnv,
 	parseLines,
 	parseSession,
@@ -261,5 +262,35 @@ describe("childEnv", () => {
 			LD_LIBRARY_PATH: "/nix/lib:/usr/lib",
 		});
 		expect(childEnv({ PATH: "/bin" })).toEqual({ PATH: "/bin" });
+	});
+});
+
+describe("accountId", () => {
+	const status = (fields: Record<string, unknown>) => ({
+		loggedIn: true,
+		authMethod: "claude.ai",
+		email: "one@example.com",
+		orgId: "org-1",
+		...fields,
+	});
+
+	test("tells accounts apart by email and organization", () => {
+		const one = accountId(status({}));
+		expect(one).toBeString();
+		expect(accountId(status({}))).toBe(one);
+		expect(accountId(status({ email: "two@example.com" }))).not.toBe(one);
+		expect(accountId(status({ orgId: "org-2" }))).not.toBe(one);
+	});
+
+	test("doesn't keep the email in plain text", () => {
+		expect(accountId(status({}))).not.toContain("one@example.com");
+	});
+
+	test("is unknown when logged out or the output is unexpected", () => {
+		expect(accountId(status({ loggedIn: false }))).toBeUndefined();
+		expect(
+			accountId(status({ email: undefined, orgId: undefined })),
+		).toBeUndefined();
+		expect(accountId("not json")).toBeUndefined();
 	});
 });

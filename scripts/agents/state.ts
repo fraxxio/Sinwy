@@ -34,6 +34,8 @@ const stateSchema = z.object({
 	tickets: z.record(z.string(), ticketSchema),
 	slots: z.array(z.object({ slot: z.number(), issue: z.number() })),
 	pausedUntil: z.number().optional(),
+	/** The account that hit the usage limit; logging in to another one ends the pause. */
+	pausedAccount: z.string().optional(),
 });
 
 export type Session = z.infer<typeof sessionSchema>;
