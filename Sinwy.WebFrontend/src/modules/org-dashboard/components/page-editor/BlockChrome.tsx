@@ -185,19 +185,24 @@ function useCornerPlacement(zoom: number) {
 		bar.style.maxWidth = `${room}px`;
 		const fits =
 			bar.scrollWidth <= bar.clientWidth &&
-			bar.offsetHeight / zoom + inset <= box.height;
+			bar.offsetHeight / zoom <= box.height / 2;
 		if (!fits) {
 			bar.setAttribute("data-compact", "");
 			bar.style.maxWidth = `${BAR_MAX_WIDTH}px`;
 		}
 		const placed = bar.getBoundingClientRect();
 		const height = bar.offsetHeight / zoom;
+		const prevBottom =
+			block.previousElementSibling?.getBoundingClientRect().bottom;
 		const top = fits
 			? Math.max(
 					box.top,
 					Math.min(Math.max(box.top, 0) + inset, box.bottom - inset - height),
 				)
-			: Math.min(Math.max(box.top - inset - height, 0), box.bottom - height);
+			: Math.min(
+					Math.max(box.top - inset - height, prevBottom ?? 0),
+					box.bottom - height,
+				);
 		const x = box.right - inset - (placed.right - shift.current.x);
 		const y = top - (placed.top - shift.current.y);
 		shift.current = { x, y };
