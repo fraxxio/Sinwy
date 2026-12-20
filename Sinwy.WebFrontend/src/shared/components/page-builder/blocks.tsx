@@ -9,7 +9,7 @@ import {
 	type SlotField,
 } from "@sinwy/shared";
 import { ImagePlus } from "lucide-react";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import { buttonVariants } from "#/shared/components/ui/button";
 import { brandAttributes } from "#/shared/lib/branding";
 import { formatMinorUnits } from "#/shared/lib/money";
@@ -125,6 +125,17 @@ const PHOTO_GAPS = {
 };
 
 const PHOTO_PHONE_LAYOUTS = { row: "", stack: "max-sm:grid-cols-1" };
+
+const PhotosRowCtx = createContext<{
+	isOriginal: boolean;
+	phoneLayout: "row" | "stack";
+}>({ isOriginal: false, phoneLayout: "stack" });
+const PHOTO_ROW_FLEX = "flex gap-(--gap)";
+const PHOTO_HEIGHTS = {
+	compact: "h-48",
+	regular: "h-64",
+	tall: "h-80",
+} as const;
 
 const HEADINGS = {
 	"1": "text-3xl font-heading font-semibold tracking-tight text-balance sm:text-5xl",
@@ -264,9 +275,14 @@ export const BLOCK_RENDERS: {
 	RichText: ({ content }) => <div className={RICH_TEXT}>{content}</div>,
 
 	Image: ({ id, src, alt, aspect, puck }) => {
+		const { isOriginal, phoneLayout } = useContext(PhotosRowCtx);
 		const safe = imageSrc(src);
 		if (!safe)
-			return puck.isEditing ? <EmptyImage className={ASPECTS[aspect]} /> : null;
+			return puck.isEditing ? (
+				<EmptyImage
+					className={isOriginal ? "aspect-square" : ASPECTS[aspect]}
+				/>
+			) : null;
 		return (
 			<img
 				{...sizedImage(id, safe, puck.metadata)}
@@ -274,7 +290,14 @@ export const BLOCK_RENDERS: {
 				alt={alt}
 				loading="lazy"
 				decoding="async"
-				className={cn("w-full rounded-xl object-cover", ASPECTS[aspect])}
+				className={cn(
+					isOriginal
+						? cn(
+								"h-full w-auto rounded-xl object-cover",
+								phoneLayout === "stack" && "max-sm:w-full max-sm:h-auto",
+							)
+						: cn("w-full rounded-xl object-cover", ASPECTS[aspect]),
+				)}
 			/>
 		);
 	},
@@ -299,15 +322,29 @@ export const BLOCK_RENDERS: {
 		);
 	},
 
-	Photos: ({ items: Items, gap, phoneLayout }) => (
-		<Items
-			className={cn(
-				PHOTO_ROW,
-				PHOTO_GAPS[gap],
-				PHOTO_PHONE_LAYOUTS[phoneLayout],
-			)}
-		/>
-	),
+	Photos: ({ items: Items, gap, phoneLayout, rowShape, height }) => {
+		const isOriginal = rowShape === "auto";
+		return (
+			<PhotosRowCtx.Provider value={{ isOriginal, phoneLayout }}>
+				<Items
+					className={cn(
+						isOriginal
+							? cn(
+									PHOTO_ROW_FLEX,
+									PHOTO_HEIGHTS[height],
+									PHOTO_GAPS[gap],
+									phoneLayout === "stack" && "max-sm:flex-col max-sm:h-auto",
+								)
+							: cn(
+									PHOTO_ROW,
+									PHOTO_GAPS[gap],
+									PHOTO_PHONE_LAYOUTS[phoneLayout],
+								),
+					)}
+				/>
+			</PhotosRowCtx.Provider>
+		);
+	},
 
 	Hero: ({ id, items: Items, image, align, puck }) => {
 		const src = imageSrc(image);

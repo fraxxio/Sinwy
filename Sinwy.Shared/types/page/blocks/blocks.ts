@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
 	type BlockDefinition,
 	defineBlock,
@@ -208,6 +209,23 @@ const Photos = defineBlock({
 			default: "stack",
 			display: "radio",
 		}),
+		height: field.select({
+			label: "Height",
+			options: [
+				{ value: "compact", label: "Compact" },
+				{ value: "regular", label: "Regular" },
+				{ value: "tall", label: "Tall" },
+			],
+			default: "regular",
+			display: "radio",
+		}),
+		rowShape: {
+			label: "",
+			kind: "photos-row-shape" as const,
+			custom: true as const,
+			default: "square" as "auto" | "square" | "wide",
+			schema: z.enum(["auto", "square", "wide"]),
+		},
 		items: field.slot({
 			allow: ["Image"],
 			default: [
