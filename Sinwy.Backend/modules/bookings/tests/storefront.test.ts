@@ -6,6 +6,7 @@ import { addDaysToDate, startOfLocalDate } from "@backend/lib/localDate";
 import {
 	activateOrganization,
 	createUserWithSession,
+	givePlan,
 	insertOrganization,
 	joinOrganization,
 } from "@backend/test/helpers";
@@ -15,6 +16,7 @@ import {
 	memberNotificationPreference,
 	organization,
 } from "@db/schema/organizationSchema";
+import { page } from "@db/schema/pageSchema";
 import { user } from "@db/schema/userSchema";
 import { registerServiceRoutes, todayIn } from "@servicesModule";
 import {
@@ -467,4 +469,61 @@ test("booking without a session is 401, while browsing needs none", async () => 
 	expect(res.status).toBe(401);
 	expect((await storefront()).status).toBe(200);
 	expect(await db.select().from(booking)).toEqual([]);
+});
+
+test("storefront pages is empty when the org has no published pages", async () => {
+	const data = await storefront().then(unwrap<StorefrontDto>);
+	expect(data.pages).toEqual([]);
+});
+
+test("storefront pages lists published pages with title and slug", async () => {
+	await givePlan(ownerId, "professional");
+	await db.insert(page).values({
+		id: crypto.randomUUID(),
+		organizationId: orgId,
+		slug: "our-story",
+		title: "Our Story",
+		status: "published",
+	});
+	await db.insert(page).values({
+		id: crypto.randomUUID(),
+		organizationId: orgId,
+		slug: "faq",
+		title: "FAQ",
+		status: "published",
+	});
+	await db.insert(page).values({
+		id: crypto.randomUUID(),
+		organizationId: orgId,
+		slug: "draft-page",
+		title: "Draft Page",
+		status: "draft",
+	});
+
+	const data = await storefront().then(unwrap<StorefrontDto>);
+	expect(data.pages).toEqual([
+		{ title: "Our Story", slug: "our-story" },
+		{ title: "FAQ", slug: "faq" },
+	]);
+});
+
+test("storefront pages does not include pages beyond the plan limit", async () => {
+	await db.insert(page).values({
+		id: crypto.randomUUID(),
+		organizationId: orgId,
+		slug: "first-page",
+		title: "First Page",
+		status: "published",
+	});
+	await db.insert(page).values({
+		id: crypto.randomUUID(),
+		organizationId: orgId,
+		slug: "second-page",
+		title: "Second Page",
+		status: "published",
+	});
+
+	const data = await storefront().then(unwrap<StorefrontDto>);
+	expect(data.pages).toHaveLength(1);
+	expect(data.pages[0]).toEqual({ title: "First Page", slug: "first-page" });
 });
