@@ -42,6 +42,8 @@ export type Stack = {
 	richText: SeededOrg;
 	toasts: SeededOrg;
 	moves: SeededOrg;
+	/** The names screen readers get for the Add panel and the canvas. */
+	accessibility: SeededOrg;
 	starter: SeededOrg;
 };
 
