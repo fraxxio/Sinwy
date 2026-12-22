@@ -100,6 +100,11 @@ export function publishIssues(
 			const definition = ownEntry(blocks, block.type);
 			if (!definition) continue;
 			for (const [name, field] of Object.entries(definition.fields)) {
+				if (
+					name === "alt" &&
+					(!block.props["src"] || block.props["decorative"] === true)
+				)
+					continue;
 				const problem = problemWith(field, block.props[name], destinations);
 				if (problem)
 					issues.push({
