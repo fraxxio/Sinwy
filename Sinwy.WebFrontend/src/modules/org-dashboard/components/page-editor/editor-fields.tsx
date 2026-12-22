@@ -247,6 +247,7 @@ function ShapeField({ onChange, ...props }: SelectProps) {
 				...photo,
 				props: { ...photo.props, aspect },
 			})),
+			aspect as "auto" | "square" | "wide",
 		);
 	};
 
