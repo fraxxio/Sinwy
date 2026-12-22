@@ -7,10 +7,12 @@ import {
 } from "@backend/lib/localDate";
 import {
 	findPublicOrganization,
+	findPublicOrganizationPlan,
 	getOrganizationLocale,
 	isScheduledForDeletion,
 	type PublicOrganization,
 } from "@organizationsModule";
+import { listStorefrontNavPages } from "@pagesModule";
 import {
 	type BookableService,
 	findBookableService,
@@ -608,10 +610,14 @@ export const getOverview = async (
 export const getStorefront = async ({
 	id,
 	...organization
-}: PublicOrganization): Promise<StorefrontDto> => ({
-	organization,
-	services: await listPublicServices(id),
-});
+}: PublicOrganization): Promise<StorefrontDto> => {
+	const orgPlan = await findPublicOrganizationPlan(organization.slug);
+	const [services, pages] = await Promise.all([
+		listPublicServices(id),
+		orgPlan ? listStorefrontNavPages(id, orgPlan.plan) : Promise.resolve([]),
+	]);
+	return { organization, services, pages };
+};
 
 /** The local dates customers may book: today through `selfBookingDays` ahead. */
 const selfBookingDates = (timezone: string, now: Date) => {

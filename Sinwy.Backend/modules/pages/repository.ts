@@ -133,6 +133,24 @@ export const findServedPageIds = async (
 	return new Set(rows.map((row) => row.id));
 };
 
+export const findPublishedNavPages = (
+	organizationId: string,
+	limit: number,
+) => {
+	if (limit <= 0) return [];
+	return db
+		.select({ title: page.title, slug: page.slug })
+		.from(page)
+		.where(
+			and(
+				eq(page.organizationId, organizationId),
+				eq(page.status, "published"),
+			),
+		)
+		.orderBy(asc(page.createdAt), asc(page.id))
+		.limit(limit);
+};
+
 /** The slug of each of `pageIds` the plan serves, by id; the same pages as `findServedPageIds`. */
 export const findServedPageSlugs = async (
 	organizationId: string,

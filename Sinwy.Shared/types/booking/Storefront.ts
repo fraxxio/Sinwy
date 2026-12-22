@@ -2,6 +2,11 @@ import type { OrganizationBrandingDto } from "../organization/OrganizationBrandi
 import type { OrganizationProfileDto } from "../organization/OrganizationProfile";
 import type { PublicServiceDto } from "../service/Service";
 
+export type StorefrontNavPageDto = {
+	title: string;
+	slug: string;
+};
+
 /** An active organization's booking page: its public details and the services it takes bookings for. */
 export type StorefrontDto = {
 	organization: Pick<
@@ -16,4 +21,5 @@ export type StorefrontDto = {
 		branding: OrganizationBrandingDto;
 	};
 	services: PublicServiceDto[];
+	pages: StorefrontNavPageDto[];
 };
