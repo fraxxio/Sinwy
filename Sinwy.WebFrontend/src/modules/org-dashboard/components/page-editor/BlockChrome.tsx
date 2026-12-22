@@ -7,6 +7,7 @@ import {
 	ArrowUpIcon,
 	CopyPlusIcon,
 	CornerLeftUpIcon,
+	EllipsisIcon,
 	Trash2Icon,
 } from "lucide-react";
 import {
@@ -19,6 +20,13 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { Button } from "#/shared/components/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "#/shared/components/ui/dropdown-menu";
 import { cn } from "#/shared/lib/utils";
 import {
 	blockTitle,
@@ -250,6 +258,8 @@ function BlockActionBar({
 	const own = crumb?.own ?? label;
 	const zoom = useCanvasZoom();
 	const { ref, selected } = useCornerPlacement(zoom);
+	const duplicateLabel = crumb?.isPhotoSlot ? "Duplicate photo" : "Duplicate";
+	const deleteLabel = crumb?.isPhotoSlot ? "Delete photo" : "Delete";
 	return (
 		<div
 			ref={ref}
@@ -282,18 +292,33 @@ function BlockActionBar({
 						)}
 					</div>
 					<ActionBar.Group>
-						<ActionBar.Action label="Duplicate" onClick={actions.duplicate}>
-							<span className="flex items-center gap-1 whitespace-nowrap font-medium text-xs">
-								<CopyPlusIcon aria-hidden className="size-4" />
-								<span className="group-data-compact:sr-only">Duplicate</span>
-							</span>
-						</ActionBar.Action>
-						<ActionBar.Action label="Delete" onClick={actions.remove}>
-							<span className="flex items-center gap-1 whitespace-nowrap font-medium text-xs">
-								<Trash2Icon aria-hidden className="size-4" />
-								<span className="group-data-compact:sr-only">Delete</span>
-							</span>
-						</ActionBar.Action>
+						<DropdownMenu>
+							<DropdownMenuTrigger
+								render={
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										aria-label="Block actions"
+									/>
+								}
+							>
+								<EllipsisIcon aria-hidden className="size-4" />
+							</DropdownMenuTrigger>
+							<DropdownMenuContent align="end">
+								<DropdownMenuItem onClick={actions.duplicate}>
+									<CopyPlusIcon aria-hidden />
+									{duplicateLabel}
+								</DropdownMenuItem>
+								<DropdownMenuSeparator />
+								<DropdownMenuItem
+									variant="destructive"
+									onClick={actions.remove}
+								>
+									<Trash2Icon aria-hidden />
+									{deleteLabel}
+								</DropdownMenuItem>
+							</DropdownMenuContent>
+						</DropdownMenu>
 					</ActionBar.Group>
 				</ActionBar>
 			)}
