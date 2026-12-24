@@ -147,7 +147,7 @@ bun run agents <parent issue> --base <ref>   # branch new tickets from <ref> ins
 bun run agents --cleanup-only             # only clean up finished tickets (no parent needed)
 ```
 
-It needs the [one-time setup](#one-time-setup), `gh auth login` and a logged-in `claude` CLI. A rerun resumes from the labels and worktrees, including sessions stopped by Ctrl+C or a usage limit. Only one runner runs at a time (`.agent-runs/runner.pid`).
+It needs the [one-time setup](#one-time-setup), `gh auth login` and a logged-in `claude` CLI. A rerun resumes from the labels and worktrees, including sessions stopped by Ctrl+C or a usage limit. A usage-limit pause ends early when `claude` is logged in to another account. Only one runner runs at a time (`.agent-runs/runner.pid`).
 
 Tickets are taken in the parent's order. A ticket that GitHub marks as blocked by an open issue isn't built until the blocker closes, but its questions may run. You drive a ticket with labels; the runner sets the rest:
 
@@ -201,6 +201,7 @@ Taking a slot drops and migrates its dev database again and stops whatever liste
 - publishing and discarding from the editor and the page's detail screen, and a publish refused for a newer version;
 - the pre-publish warnings about unfilled blocks;
 - uploading a photo from the device into an Image and a Photos row, Publish waiting for an upload, Back asking while one runs, and a photo that finishes after its section was deleted coming back with Undo and Retry;
+- one Add button per block for screen readers, with the hidden copy out of keyboard reach, and a name on every canvas block, also on blocks added while editing;
 - the locked Booking tile on Starter.
 
 It checks the saved document through the API. It isn't part of `bun run verify`. **Run it before any `@puckeditor/core` upgrade, and upgrade only if it passes. Redo its patches as `docs/dependency-patches.md` says.** Failure traces are written to `.playwright-cli/editor-e2e/results/`.

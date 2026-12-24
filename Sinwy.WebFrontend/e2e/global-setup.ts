@@ -87,8 +87,10 @@ export default async function globalSetup() {
 		richText,
 		toasts,
 		moves,
+		accessibility,
 		starter,
 	] = await Promise.all([
+		seedOrg("pro-org"),
 		seedOrg("pro-org"),
 		seedOrg("pro-org"),
 		seedOrg("pro-org"),
@@ -122,6 +124,7 @@ export default async function globalSetup() {
 		richText,
 		toasts,
 		moves,
+		accessibility,
 		starter,
 	};
 	await mkdir(OUTPUT_DIR, { recursive: true });

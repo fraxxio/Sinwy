@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { label, type Ticket } from "../decide";
-import { isPaused, tickPlan } from "../loop";
+import { isPaused, pauseEnd, tickPlan } from "../loop";
 import { emptyState, type RunnerState, type Session } from "../state";
 
 const ticket = (
@@ -141,5 +141,39 @@ describe("tickPlan", () => {
 			[3, "release"],
 			[5, "release"],
 		]);
+	});
+});
+
+describe("pauseEnd", () => {
+	test("is not over before the reset on the same account", () => {
+		const state = stateWith({ pausedUntil: now + 1, pausedAccount: "a" });
+		expect(pauseEnd(state, now, "a")).toBeUndefined();
+	});
+
+	test("is over at the reset", () => {
+		const state = stateWith({ pausedUntil: now, pausedAccount: "a" });
+		expect(pauseEnd(state, now, "a")).toBe("reset");
+	});
+
+	test("is over once another account is logged in", () => {
+		const state = stateWith({ pausedUntil: now + 1, pausedAccount: "a" });
+		expect(pauseEnd(state, now, "b")).toBe("account");
+	});
+
+	test("waits for the reset when either account is unknown", () => {
+		expect(
+			pauseEnd(stateWith({ pausedUntil: now + 1 }), now, "b"),
+		).toBeUndefined();
+		expect(
+			pauseEnd(
+				stateWith({ pausedUntil: now + 1, pausedAccount: "a" }),
+				now,
+				undefined,
+			),
+		).toBeUndefined();
+	});
+
+	test("has nothing to end without a pause", () => {
+		expect(pauseEnd(stateWith({}), now, "b")).toBeUndefined();
 	});
 });

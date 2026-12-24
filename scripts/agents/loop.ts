@@ -4,6 +4,20 @@ import type { RunnerState } from "./state";
 export const isPaused = (state: RunnerState, now: number) =>
 	state.pausedUntil !== undefined && now < state.pausedUntil;
 
+/** Why a usage-limit pause is over, if it is. `account` is the one logged in now. */
+export const pauseEnd = (
+	state: RunnerState,
+	now: number,
+	account: string | undefined,
+) => {
+	if (state.pausedUntil === undefined) return undefined;
+	if (now >= state.pausedUntil) return "reset";
+	if (account && state.pausedAccount && account !== state.pausedAccount) {
+		return "account";
+	}
+	return undefined;
+};
+
 /**
  * A recorded session with no live process was stopped by Ctrl+C or a usage
  * limit. It is resumed unless its ticket has since stopped, in which case it

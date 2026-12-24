@@ -45,6 +45,7 @@ import {
 	findPageLabels,
 	findPages,
 	findPinnedVersion,
+	findPublishedNavPages,
 	findPublishedPageBySlug,
 	findPublishedPageIdBySlug,
 	findServedPageIds,
@@ -343,6 +344,11 @@ export const findServedPageId = async (
 	const id = await findPublishedPageIdBySlug(organizationId, pageSlug);
 	return id && (await isServed(organizationId, plan, id)) ? id : null;
 };
+
+export const listStorefrontNavPages = (
+	organizationId: string,
+	plan: PlanSlug | null,
+) => findPublishedNavPages(organizationId, limitsFor(plan).pages);
 
 const listsServices = (content: PageDocument) => {
 	const { types } = blocksIn(content);

@@ -192,7 +192,11 @@ export function labelWithin(
 	return around ? `${label} in ${around}` : label;
 }
 
-export type Breadcrumb = { parent: string | null; own: string };
+export type Breadcrumb = {
+	parent: string | null;
+	own: string;
+	isPhotoSlot: boolean;
+};
 
 /** The action bar's name for a block: the parent's canvas name, if any, and its own name, with a photo in Photos numbered as the panel lists it. */
 export function breadcrumb(
@@ -206,6 +210,7 @@ export function breadcrumb(
 	return {
 		parent: parent && canvasLabel(content, parent.props.id, blocks),
 		own: ownName(block, parent, blocks),
+		isPhotoSlot: parent?.type === "Photos",
 	};
 }
 
@@ -323,6 +328,14 @@ export function placementFor(
 				.find(({ zone }) => slotAccepts(content, zone, type, blocks, rootAllow))
 		: undefined;
 	if (inside) return inside;
+	if (!selected) {
+		const lastSection = content.findLast((b) => b.type === WRAPPER.type);
+		if (lastSection) {
+			const zone = `${lastSection.props.id}:${WRAPPER.slot}`;
+			if (slotAccepts(content, zone, type, blocks, rootAllow))
+				return { zone, index: childrenIn(lastSection, WRAPPER.slot).length };
+		}
+	}
 	let at: Selector = selected ?? { zone: ROOT_ZONE, index: content.length - 1 };
 	while (at.zone !== ROOT_ZONE) {
 		if (slotAccepts(content, at.zone, type, blocks, rootAllow))
@@ -364,6 +377,8 @@ export function addHint(
 	const destinationOf = (placement: Placement) => {
 		if (item && splitZone(placement.zone).parentId === item.props.id)
 			return `into:${item.props.id}`;
+		if (!item && placement.zone !== ROOT_ZONE)
+			return `into:${splitZone(placement.zone).parentId}`;
 		const after = chain.find(
 			({ at }) =>
 				at.zone === placement.zone && at.index + 1 === placement.index,
@@ -376,7 +391,9 @@ export function addHint(
 		),
 	);
 	const ordered = [
-		...(item ? [`into:${item.props.id}`] : []),
+		...(item
+			? [`into:${item.props.id}`]
+			: [...reached].filter((d) => d.startsWith("into:"))),
 		...chain.map(({ id }) => `after:${id}`),
 		"end",
 	].filter((destination) => reached.has(destination));

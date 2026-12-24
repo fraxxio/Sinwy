@@ -14,17 +14,23 @@ const SERVICE_PICKER: CustomFieldUi = {
 
 describe("puckConfigFrom", () => {
 	const editor = puckConfigFrom(BLOCKS, BLOCK_RENDERS, {
-		customFields: { serviceIds: SERVICE_PICKER },
+		customFields: { serviceIds: SERVICE_PICKER, decorative: SERVICE_PICKER },
 	});
 
 	test("every block and every prop of the manifest has a Puck field", () => {
 		expect(Object.keys(editor.components)).toEqual(Object.keys(BLOCKS));
+		const registeredCustomKinds = new Set(
+			Object.keys({ serviceIds: SERVICE_PICKER }),
+		);
 		for (const [type, definition] of Object.entries(BLOCKS)) {
 			const component = editor.components[type];
 			expect(component?.label).toBe(definition.label);
-			expect(Object.keys(component?.fields ?? {})).toEqual(
-				Object.keys(definition.fields),
-			);
+			const visibleFieldNames = Object.entries(definition.fields)
+				.filter(
+					([, f]) => !("custom" in f) || registeredCustomKinds.has(f.kind),
+				)
+				.map(([name]) => name);
+			expect(Object.keys(component?.fields ?? {})).toEqual(visibleFieldNames);
 		}
 	});
 

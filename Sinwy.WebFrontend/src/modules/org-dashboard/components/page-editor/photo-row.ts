@@ -13,12 +13,19 @@ export function photosRowOf(
 	if (!rowAt || row?.type !== "Photos") return null;
 	return {
 		photos: row.props[slot] as ComponentData[],
-		replace: (photos: ComponentData[]) =>
+		replace: (photos: ComponentData[], rowShape?: "auto" | "square" | "wide") =>
 			dispatch({
 				type: "replace",
 				destinationZone: rowAt.zone,
 				destinationIndex: rowAt.index,
-				data: { ...row, props: { ...row.props, [slot]: photos } },
+				data: {
+					...row,
+					props: {
+						...row.props,
+						[slot]: photos,
+						...(rowShape !== undefined && { rowShape }),
+					},
+				},
 			}),
 	};
 }
