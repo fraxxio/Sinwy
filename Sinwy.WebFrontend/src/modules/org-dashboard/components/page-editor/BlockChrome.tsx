@@ -84,6 +84,21 @@ export function BlockToolbar() {
 		const zone = s.appState.ui.itemSelector?.zone;
 		return !!zone && zone !== ROOT_ZONE;
 	});
+	const panelLabel = usePuck((s) => {
+		if (!s.selectedItem) return null;
+		const typeLabel =
+			s.config.components[s.selectedItem.type]?.label ?? s.selectedItem.type;
+		const content = s.appState.data.content as BlockNode[];
+		const id = s.selectedItem.props.id as string;
+		const crumb = breadcrumb(content, id);
+		if (
+			crumb?.parent != null &&
+			crumb.own !== typeLabel &&
+			!crumb.own.includes("·")
+		)
+			return crumb.own;
+		return typeLabel;
+	});
 	const content = usePuck((s) => s.appState.data.content);
 	const selector = usePuck((s) => s.appState.ui.itemSelector);
 	const width = usePuck((s) => s.appState.ui.viewports.current.width);
@@ -103,7 +118,7 @@ export function BlockToolbar() {
 			<div className="flex items-center justify-between gap-2">
 				<div className="min-w-0">
 					<h2 className="truncate font-heading font-semibold text-sm">
-						{label}
+						{panelLabel}
 					</h2>
 					{title && (
 						<p className="truncate text-muted-foreground text-xs">{title}</p>
@@ -175,7 +190,7 @@ const blockElement = (bar: HTMLElement, id: string) =>
  * block too small even for that keeps the compact bar just above, but never above the canvas's top edge.
  * Puck draws a bar for every hovered block too; `selected` tells which one to fill.
  */
-function useCornerPlacement(zoom: number) {
+function useCornerPlacement(zoom: number, forceAbove: boolean) {
 	const ref = useRef<HTMLDivElement>(null);
 	const shift = useRef({ x: 0, y: 0 });
 	const [blockId, setBlockId] = useState<string | null>(null);
@@ -201,21 +216,22 @@ function useCornerPlacement(zoom: number) {
 		const placed = bar.getBoundingClientRect();
 		const height = bar.offsetHeight / zoom;
 		const prevBottom =
-			block.previousElementSibling?.getBoundingClientRect().bottom;
-		const top = fits
-			? Math.max(
-					box.top,
-					Math.min(Math.max(box.top, 0) + inset, box.bottom - inset - height),
-				)
-			: Math.min(
-					Math.max(box.top - inset - height, prevBottom ?? 0),
-					box.bottom - height,
-				);
+			block.previousElementSibling?.getBoundingClientRect().bottom ?? 0;
+		const top =
+			fits && !forceAbove
+				? Math.max(
+						box.top,
+						Math.min(Math.max(box.top, 0) + inset, box.bottom - inset - height),
+					)
+				: Math.min(
+						Math.max(box.top - inset - height, prevBottom, 0),
+						box.bottom - height,
+					);
 		const x = box.right - inset - (placed.right - shift.current.x);
 		const y = top - (placed.top - shift.current.y);
 		shift.current = { x, y };
 		bar.style.transform = `translate(${x}px, ${y}px) scale(${1 / zoom})`;
-	}, [blockId, zoom]);
+	}, [blockId, zoom, forceAbove]);
 
 	useLayoutEffect(() => {
 		const selection = ref.current && selectionOf(ref.current);
@@ -261,8 +277,9 @@ function BlockActionBar({
 	);
 	const crumb = selectedId ? breadcrumb(content, selectedId) : null;
 	const own = crumb?.own ?? label;
+	const isPhotos = usePuck((s) => s.selectedItem?.type === "Photos");
 	const zoom = useCanvasZoom();
-	const { ref, selected } = useCornerPlacement(zoom);
+	const { ref, selected } = useCornerPlacement(zoom, isPhotos);
 	const duplicateLabel = crumb?.isPhotoSlot ? "Duplicate photo" : "Duplicate";
 	const deleteLabel = crumb?.isPhotoSlot ? "Delete photo" : "Delete";
 	return (
