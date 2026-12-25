@@ -20,8 +20,9 @@ import {
 	CROP_FRAME_MIN,
 	cropOf,
 	type ImageShape,
-	rowShape,
+	matchNotice,
 	uploadNotice,
+	uploadShape,
 } from "./images";
 import { photosRowOf } from "./photo-row";
 import { PhotoSizesContext, usePhotoSize } from "./photo-sizes";
@@ -35,9 +36,9 @@ const isUploadedImage = (src: string) => src.includes("/api/files/pages/");
 const noUploads = () => () => {};
 
 /**
- * Writes the uploaded photo, and the shape that fits it where the block has one, as a single history entry. In a
- * Photos row every photo takes the same shape, so the row stays even. When that changes a shape, the photo's Shape
- * says so.
+ * Writes the uploaded photo, and the shape that fits it where the block has one, as a single history entry. The first
+ * photo in a Photos row sets the shape of every slot; a later one takes the shape of the photos already there, which
+ * stay as they are. The photo's Shape says what the upload set.
  */
 export function useWriteImage() {
 	const getPuck = useGetPuck();
@@ -47,44 +48,46 @@ export function useWriteImage() {
 		const at = puck.getSelectorForId(blockId);
 		const item = at && puck.getItemBySelector(at);
 		if (!at || !item) return false;
-		const note = (aspect: ImageShape, changed: boolean, inRow: boolean) => {
-			if (changed)
-				notices?.set(blockId, {
-					src,
-					aspect,
-					line: uploadNotice(shape, aspect, inRow),
-				});
-		};
+		const note = (aspect: ImageShape, line: string) =>
+			notices?.set(blockId, { src, aspect, line });
 		const row = photosRowOf(puck, blockId);
 		if (row) {
-			const aspect = rowShape(
+			const { aspect, isFirst } = uploadShape(
 				shape,
-				item.props["aspect"],
-				row.photos
-					.filter((p) => p.props.id !== blockId)
-					.map(({ props }) => ({ src: props["src"], aspect: props["aspect"] })),
+				row.photos.map((p) => p.props),
+				blockId,
 			);
-			notices?.clear(row.photos.map((p) => p.props.id));
-			note(
-				aspect,
-				row.photos.some((p) => p.props["aspect"] !== aspect),
-				true,
-			);
+			if (isFirst) {
+				notices?.clear(row.photos.map((p) => p.props.id));
+				if (row.photos.some((p) => p.props["aspect"] !== aspect))
+					note(aspect, uploadNotice(shape, aspect, true));
+			} else {
+				notices?.clear([blockId]);
+				if (item.props["aspect"] !== aspect || shape !== aspect)
+					note(aspect, matchNotice(aspect));
+			}
 			row.replace(
-				row.photos.map((p) => ({
-					...p,
-					props: {
-						...p.props,
-						...(p.props.id === blockId && { [name]: src }),
-						aspect,
-					},
-				})),
+				row.photos.map((p) => {
+					const isUploaded = p.props.id === blockId;
+					return isUploaded || isFirst
+						? {
+								...p,
+								props: {
+									...p.props,
+									...(isUploaded && { [name]: src }),
+									aspect,
+								},
+							}
+						: p;
+				}),
+				isFirst ? aspect : undefined,
 			);
 			return true;
 		}
 		const hasShape = "aspect" in ((BLOCKS as Blocks)[item.type]?.fields ?? {});
 		notices?.clear([blockId]);
-		note(shape, hasShape && item.props["aspect"] !== shape, false);
+		if (hasShape && item.props["aspect"] !== shape)
+			note(shape, uploadNotice(shape, shape, false));
 		const data: ComponentData = {
 			...item,
 			props: {

@@ -208,8 +208,10 @@ Rules: [bookings-mvp-plan.md](bookings-mvp-plan.md) Decisions; lifecycle in
     │   ├─ "Photos in this block" list on the block's panel and on each photo's panel:
     │   │   Add for an empty slot, Change for a filled one, Remove, "Add another photo";
     │   │   on a photo's panel its own row says Editing
-    │   ├─ upload → the row's Shape follows the photos (Original stays Original;
-    │   │   else Wide while all are landscape, otherwise Square); a line under Shape says so
+    │   ├─ first upload → sets the row's Shape (Original stays Original;
+    │   │   else Wide for a landscape photo, otherwise Square)
+    │   ├─ later upload → takes the Shape of the photos already in the row, which stay as they are
+    │   ├─ after an upload, lines under Shape say what was set and what is cropped
     │   ├─ hand-picked Shape → set on every photo in the row
     │   └─ settings preview dims what the Shape crops; a large crop suggests Original
     ├─ Move buttons in the panel name what moves and follow the preview

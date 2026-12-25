@@ -1635,7 +1635,7 @@ test.describe("photos", () => {
 		return Buffer.from(base64, "base64");
 	};
 
-	test("a photo from the device fills an Image with a fitting shape in one undo step, the Photos row keeps one shape and says so under Shape, and a text file is refused", async ({
+	test("a photo from the device fills an Image with a fitting shape in one undo step, a second photo takes the row's shape without changing the first, and a text file is refused", async ({
 		page,
 		pages,
 		editor,
@@ -1662,8 +1662,11 @@ test.describe("photos", () => {
 		const wideNotice = editor.settings.getByText(
 			"Set to Wide for your landscape photo. The other photos in this row match.",
 		);
-		const lineUpNotice = editor.settings.getByText(
-			"Set to Square so the photos in this row line up.",
+		const matchNotice = editor.settings.getByText(
+			"Set to Wide to match this row.",
+		);
+		const cropLine = editor.settings.getByText(
+			"Wide hides the top and bottom of this photo. Choose Original to show all of it.",
 		);
 		const rowLine = editor.settings.getByText(
 			"Every photo in this row uses this shape.",
@@ -1705,6 +1708,8 @@ test.describe("photos", () => {
 		);
 		await expect(photo).toHaveAttribute("src", stored);
 
+		const secondPhoto = editor.block("photo-2").locator("img");
+		const firstBefore = await photo.boundingBox();
 		await editor.block("photo-2").click();
 		await expect(shape).toContainText("Wide");
 		await expect(rowLine).toBeVisible();
@@ -1714,31 +1719,39 @@ test.describe("photos", () => {
 			mimeType: "image/jpeg",
 			buffer: await jpeg(page, 900, 1200),
 		});
-		await expect(editor.block("photo-2").locator("img")).toHaveAttribute(
-			"src",
-			stored,
-		);
-		await expect(shape).toContainText("Square");
-		await expect(lineUpNotice).toBeVisible();
+		await expect(secondPhoto).toHaveAttribute("src", stored);
+		await expect(shape).toContainText("Wide");
+		await expect(matchNotice).toBeVisible();
+		await expect(cropLine).toBeVisible();
 		await expect(rowLine).toBeVisible();
+		await expect(photo).toHaveClass(/aspect-video/);
+		expect(await photo.boundingBox()).toEqual(firstBefore);
+
+		await editor.button("Undo").click();
+		await expect(secondPhoto).toHaveCount(0);
+		await expect(photo).toHaveAttribute("src", stored);
+		await expect(photo).toHaveClass(/aspect-video/);
+		await editor.button("Redo").click();
+		await expect(secondPhoto).toHaveAttribute("src", stored);
+		await expect(matchNotice).toBeVisible();
 
 		// Puck records history 250 ms after a change; a pick sooner joins the upload's undo step
 		await page.waitForTimeout(300);
 		await shape.click();
 		await page.getByRole("option", { name: "Original", exact: true }).click();
 		await expect(shape).toContainText("Original");
-		await expect(lineUpNotice).toBeHidden();
+		await expect(matchNotice).toBeHidden();
 		await editor.button("Undo").click();
-		await expect(shape).toContainText("Square");
-		await expect(lineUpNotice).toBeHidden();
+		await expect(shape).toContainText("Wide");
+		await expect(matchNotice).toBeHidden();
 
 		await editor.save();
 		const [photos] = await pages.saved(pageId);
 		const [first, second] = (photos?.props["items"] ?? []) as Block[];
 		expect(first?.props["src"]).toMatch(stored);
 		expect(second?.props["src"]).toMatch(stored);
-		expect(first?.props["aspect"]).toBe("square");
-		expect(second?.props["aspect"]).toBe("square");
+		expect(first?.props["aspect"]).toBe("wide");
+		expect(second?.props["aspect"]).toBe("wide");
 		expect(JSON.stringify(photos)).not.toMatch(/blob:|data:/);
 	});
 
@@ -1960,7 +1973,7 @@ test.describe("photos", () => {
 	test.describe("crop", () => {
 		test.use({ seed: "photoCrops" });
 
-		test("the photo preview dims what the Shape crops and the line under Shape names it, after any upload notice and not while uploading", async ({
+		test("the photo preview dims what the Shape crops and the line under Shape names it, together with any upload notice and not while uploading", async ({
 			page,
 			pages,
 			editor,
@@ -2040,7 +2053,7 @@ test.describe("photos", () => {
 			await expect(shape).toContainText("Wide");
 			await expect(wideNotice).toBeVisible();
 			await expect(frame).toHaveAttribute("data-crop", "top and bottom");
-			await expect(topAndBottom).toBeHidden();
+			await expect(topAndBottom).toBeVisible();
 			await chooseShape("Square");
 			await expect(wideNotice).toBeHidden();
 			await expect(sides).toBeVisible();
