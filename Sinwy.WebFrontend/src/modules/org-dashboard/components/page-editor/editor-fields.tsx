@@ -230,7 +230,7 @@ function ShapeField({ onChange, ...props }: SelectProps) {
 	const size = usePhotoSize(src);
 	const hint =
 		size && cropHint(props.value, cropOf(size.width, size.height, props.value));
-	const lines = [uploaded || hint, inRow && ROW_LINE].filter(
+	const lines = [uploaded, hint, inRow && ROW_LINE].filter(
 		(line) => typeof line === "string",
 	);
 
