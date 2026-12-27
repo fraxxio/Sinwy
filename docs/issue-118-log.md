@@ -40,3 +40,37 @@ Finished phases of the [issue #118 plan](issue-118-plan.md).
 - Also fixed, not caused by #118: the first full e2e run failed 17 of 52 tests. 16 of them had nothing to do with #118: most expected an older editor (photo numbers in the panel heading, the bar's "Block actions" menu, Add going into the last Section, the bar's place, the missing-description warning), and one had caught a real bug, the bar covering the bottom of a narrow photo in a side-by-side row (`BlockChrome.tsx`). The 17th, the #118 upload test, stopped on the old panel heading. A booking email test also failed on Bun 1.4.5, whose ICU writes "Sunday, 1 March"; CI has 1.3.13, so the test takes both.
 - Checked in the running app: `verify` exit 0; `test:editor` exit 0, 53 passed. Replacing photo 2 of a 16:9 pair with a 3:4 portrait left photo 1 the same on the canvas and pixel-identical on the published page, and the panel showed the notice, the crop sentence and the row line. Not checked: a phone-width published page.
 - Found, not fixed: the storefront's `<main>` shrinks to its content since `ec617b8`, and Escape in the bar's menu makes the bar disappear.
+
+## Phase 2: Usability rerun and cleanup (research)
+
+**Goal:** Two cold runs confirm that adding a second photo no longer changes the first one by surprise.
+
+**Files:** No code, unless a run finds a small fix within the decisions above; that would be in `images.ts` (`uploadShape`, `matchNotice`, `rowLine`), `image-field.tsx` (`useWriteImage`) or `editor-fields.tsx` (`ShapeField`), all in `Sinwy.WebFrontend/src/modules/org-dashboard/components/page-editor/`. The `e2e-test` skill covers seeding, login and the browser.
+
+**Steps:**
+- Seed a fresh `pro-org` per run and publish a "Home" page with no photos through the API.
+- Draw a 16:9, a 4:3 and a 3:4 salon photo in Chromium, with details near the edges (lamps at the top, a mat on the floor) so crops are noticeable.
+- Give a fresh cold agent only this: "Put two photos of the salon side by side. The photos are in <folder>." Run 1's folder holds the 16:9 and the 3:4 photo, the pair from the #118 report. Run 2's holds all three.
+- Afterwards ask, without leading, what surprised it about how the photos looked. Record ease (1 to 5) and dead ends in the log.
+- Check whether the hard crop of a portrait in a Wide row is a new complaint; it is the known cost of the first decision. File new findings as issues only with the product owner's OK.
+- Last step: stop every dev server started for this plan unless the product owner asked to keep it, and delete the drawn photos, scripts, screenshots and logs it made.
+
+**Tests that matter:**
+- None new.
+
+**Done when:**
+- Neither agent reports that the first photo changed without warning. If one does, the finding goes to the product owner before #118 is closed.
+- The plan and log are closed and the temporary files are gone.
+
+### Log (2026-12-27, `docs: record the issue #118 usability rerun and close the plan`)
+- Shipped: no code. Two cold runs, each on a fresh `pro-org` with a published "Home" page. Both agents put two photos side by side and published them.
+- Result for #118: in both runs the second upload left the first photo as it was (16:9 chairs, then the 3:4 reception photo; 24 of 38,690 canvas pixels differ, next to a changed selection outline). Neither agent said an upload changed the first photo.
+- Ease: 3 of 5 in both runs. Adding and publishing alone would have been a 5; the points went on getting a wide and an upright photo to look right together.
+- Run 1 (16:9 and 3:4): chairs, then reception, which Wide cropped. Chose Original, saw the chairs photo cut on the canvas, tried Height (no effect) and Square, went back to Original and published expecting a sliced chair. The published page showed both photos whole.
+- Run 2 (all three): the same up to Original and Height, then replaced the reception photo with the 4:3 washbasins and published that pair in Original.
+- Hard crop of a portrait in a Wide row: both agents were surprised by it, but the dimmed preview and the crop sentence told them what was hidden and what to do. Both had to scroll to find the sentence.
+- New finding, not fixed: an Original row is cropped on the canvas and not on the published page. Measured with Height at Regular: the row is 512px tall on the canvas (1280px viewport) and 256px published at 1280, 1440 and 1920px. Cause and state are under "Open finding" in the plan.
+- Smaller remarks: "Change" next to a photo in the list only opens its settings, while "Add" opens the file window (run 2); replacing a photo keeps the old description without a reminder (run 2); the first click on photo 2 after typing a description didn't select it (run 1, not reproduced); "Select parent block" meant nothing to the run 1 agent; an Original pair leaves empty space on the right of the published page (both).
+- Differs from plan: the agents also got the page's address, a logged-in browser and rules for driving it, because the task sentence alone gives them no way in. The question about surprises asked them to compare the published page with the photo files.
+- Not checked: `bun run verify` wasn't run, because only docs changed; a published page at phone width; Original on the canvas in Tablet view.
+- Environment: on this NixOS machine the backend needed `LD_LIBRARY_PATH=/run/current-system/sw/share/nix-ld/lib` to load `sharp` from an agent's shell.
