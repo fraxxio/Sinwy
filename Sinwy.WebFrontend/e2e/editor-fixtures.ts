@@ -65,6 +65,12 @@ export const editorFor = (page: Page, org: SeededOrg) => {
 		/** The floating bar over the selected block on the canvas. */
 		actionBar: canvas.locator("[data-block-bar]"),
 		breadcrumb: canvas.locator("[data-block-bar] [data-block-crumbs]"),
+		barMenu: canvas
+			.locator("[data-block-bar]")
+			.getByRole("button", { name: "Block actions" }),
+		/** An action in the bar's open menu, which renders in the host document. */
+		barAction: (name: string) =>
+			page.getByRole("menuitem", { name, exact: true }),
 		rootZone: canvas.locator('[data-puck-dropzone="root:default-zone"]'),
 		button: (name: string) => page.getByRole("button", { name, exact: true }),
 		/** The header's way out of the editor, to the page's detail screen. */

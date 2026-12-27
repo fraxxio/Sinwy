@@ -217,6 +217,8 @@ function useCornerPlacement(zoom: number, forceAbove: boolean) {
 		const height = bar.offsetHeight / zoom;
 		const prevBottom =
 			block.previousElementSibling?.getBoundingClientRect().bottom ?? 0;
+		// in a side-by-side row the previous photo is beside this one, not above it
+		const floor = prevBottom <= box.top ? prevBottom : 0;
 		const top =
 			fits && !forceAbove
 				? Math.max(
@@ -224,7 +226,7 @@ function useCornerPlacement(zoom: number, forceAbove: boolean) {
 						Math.min(Math.max(box.top, 0) + inset, box.bottom - inset - height),
 					)
 				: Math.min(
-						Math.max(box.top - inset - height, prevBottom, 0),
+						Math.max(box.top - inset - height, floor, 0),
 						box.bottom - height,
 					);
 		const x = box.right - inset - (placed.right - shift.current.x);
