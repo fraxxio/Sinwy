@@ -880,6 +880,44 @@ test.describe("action bar", () => {
 		await expect(editor.button("Undo")).toBeDisabled();
 	});
 
+	test("the open menu keeps the shortcuts from the block, and Escape closes only the menu", async ({
+		page,
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create(twoSections());
+		await editor.open(pageId);
+		await editor.block("first-title").click();
+		await expect(editor.breadcrumb).toHaveText(/› Heading$/);
+
+		await editor.barMenu.click();
+		await expect(editor.barAction("Delete")).toBeVisible();
+		for (const key of [
+			"Delete",
+			"Backspace",
+			"ArrowDown",
+			"ArrowUp",
+			"Alt+ArrowDown",
+			"Alt+ArrowUp",
+		]) {
+			await page.keyboard.press(key);
+			await expect(editor.barAction("Delete"), key).toBeVisible();
+			await expect(editor.selected, key).toHaveText("Heading");
+		}
+		await expect(editor.block("first-title")).toBeVisible();
+		await expect(editor.button("Undo")).toBeDisabled();
+
+		await page.keyboard.press("Escape");
+		await expect(editor.barAction("Delete")).toBeHidden();
+		await expect(editor.selected).toHaveText("Heading");
+		await expect(editor.breadcrumb).toHaveText(/› Heading$/);
+
+		await page.keyboard.press("Escape");
+		await expect(editor.selected).toHaveText("Section");
+		await page.keyboard.press("Escape");
+		await expect(editor.actionBar).toHaveCount(0);
+	});
+
 	test("a photo narrower than the bar keeps the bar above it", async ({
 		pages,
 		editor,

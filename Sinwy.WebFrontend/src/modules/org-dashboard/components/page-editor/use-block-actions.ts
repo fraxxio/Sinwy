@@ -356,7 +356,7 @@ const roles = (...names: string[]) =>
 const TEXT_ENTRY = `input, textarea, select, [contenteditable]:not([contenteditable="false"]), ${roles("textbox", "combobox", "searchbox", "listbox", "grid")}`;
 
 /** Widgets that move their own focus with the arrow keys. */
-const ARROW_WIDGETS = roles("menu", "tablist", "radiogroup", "slider", "tree");
+const ARROW_WIDGETS = roles("tablist", "radiogroup", "slider", "tree");
 
 const focusIn = (event: KeyboardEvent, selector: string) => {
 	const origin = (event.composedPath()[0] ?? event.target) as Partial<Element>;
@@ -368,6 +368,9 @@ const modalOpen = () =>
 	!!document.querySelector(
 		'[role="dialog"]:not([aria-modal="false"]), [role="alertdialog"]',
 	);
+
+/** The bar's menu opens in the host document, also when the key is pressed inside the canvas. */
+const menuOpen = () => !!document.querySelector('[role="menu"][data-open]');
 
 /** The undo and redo combos Puck listens for. */
 const historyKey = (event: KeyboardEvent) => {
@@ -394,6 +397,12 @@ export function useEditorHotkeys() {
 		}
 		if (event.defaultPrevented || event.ctrlKey || event.metaKey) return;
 		if (focusIn(event, TEXT_ENTRY) || modalOpen()) return;
+		const deletes = event.key === "Delete" || event.key === "Backspace";
+		if (menuOpen()) {
+			// Puck's own Delete doesn't check for menus, only for a prevented event
+			if (deletes) event.preventDefault();
+			return;
+		}
 		const arrowsTaken = focusIn(event, ARROW_WIDGETS);
 		const fromCanvas = event.currentTarget !== document;
 		let handled = true;
@@ -407,7 +416,7 @@ export function useEditorHotkeys() {
 			handled = actions.moveAxis() === "horizontal";
 			if (handled) actions.move(event.key === "ArrowLeft" ? -1 : 1);
 		} else if (event.altKey || event.shiftKey) handled = false;
-		else if (event.key === "Delete" || event.key === "Backspace") {
+		else if (deletes) {
 			handled = actions.hasSelection();
 			actions.remove();
 		} else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
