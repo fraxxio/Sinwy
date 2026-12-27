@@ -4,12 +4,15 @@ import {
 	cropOf,
 	type ImageEncoding,
 	MAX_IMAGE_SIDE,
+	matchNotice,
 	newPhotoShape,
 	photoSlots,
 	planImageResize,
+	rowLine,
 	rowShape,
 	shapeFor,
 	uploadNotice,
+	uploadShape,
 } from "../components/page-editor/images";
 
 const JPEG_STEPS: readonly ImageEncoding[] = [
@@ -85,36 +88,99 @@ describe("shapeFor", () => {
 });
 
 describe("rowShape", () => {
-	const photo = (aspect: string) => ({
-		src: "/api/files/pages/o/a.jpg",
+	it("is Wide for a landscape photo and Square for any other", () => {
+		expect(rowShape("wide", [{ aspect: "square" }])).toBe("wide");
+		expect(rowShape("wide", [{ aspect: "wide" }, { aspect: "auto" }])).toBe(
+			"wide",
+		);
+		expect(rowShape("auto", [{ aspect: "square" }])).toBe("square");
+		expect(rowShape("square", [{ aspect: "wide" }])).toBe("square");
+	});
+
+	it("keeps Original when every slot has it", () => {
+		const slots = [{ aspect: "auto" }, { aspect: "auto" }];
+		expect(rowShape("wide", slots)).toBe("auto");
+		expect(rowShape("square", slots)).toBe("auto");
+		expect(rowShape("auto", slots)).toBe("auto");
+	});
+});
+
+describe("uploadShape", () => {
+	const slot = (id: string, aspect: string, src = "") => ({ id, src, aspect });
+	const placed = (id: string, aspect: string) =>
+		slot(id, aspect, "/api/files/pages/o/a.jpg");
+
+	it("takes the shape of the photos already in the row, whatever the new one's is", () => {
+		const into = (row: string) => [placed("a", row), slot("new", row)];
+		expect(uploadShape("auto", into("wide"), "new")).toEqual({
+			aspect: "wide",
+			isFirst: false,
+			isMixed: false,
+		});
+		expect(uploadShape("wide", into("square"), "new").aspect).toBe("square");
+		for (const shape of ["wide", "square", "auto"] as const)
+			expect(uploadShape(shape, into("auto"), "new").aspect).toBe("auto");
+	});
+
+	it("ignores the replaced photo's own shape and the empty slots", () => {
+		expect(
+			uploadShape(
+				"wide",
+				[placed("a", "wide"), placed("new", "auto"), slot("c", "square")],
+				"new",
+			),
+		).toEqual({ aspect: "wide", isFirst: false, isMixed: false });
+	});
+
+	it("is Square when the photos in the row have different shapes", () => {
+		expect(
+			uploadShape(
+				"wide",
+				[placed("a", "wide"), placed("b", "auto"), slot("new", "wide")],
+				"new",
+			),
+		).toEqual({ aspect: "square", isFirst: false, isMixed: true });
+	});
+
+	it("sets the row's shape when no other slot shows a photo", () => {
+		expect(
+			uploadShape("wide", [slot("new", "square"), slot("b", "square")], "new"),
+		).toEqual({ aspect: "wide", isFirst: true, isMixed: false });
+		expect(
+			uploadShape("auto", [placed("new", "wide"), slot("b", "wide")], "new"),
+		).toEqual({ aspect: "square", isFirst: true, isMixed: false });
+		expect(
+			uploadShape(
+				"wide",
+				[slot("a", "square", "javascript:alert(1)"), slot("new", "square")],
+				"new",
+			),
+		).toEqual({ aspect: "wide", isFirst: true, isMixed: false });
+	});
+});
+
+describe("rowLine", () => {
+	const slot = (aspect: string, src = "/api/files/pages/o/a.jpg") => ({
+		src,
 		aspect,
 	});
 
-	it("stays wide while every photo is landscape, ignoring empty slots", () => {
-		expect(rowShape("wide", "square", [])).toBe("wide");
-		expect(rowShape("wide", "square", [{ src: "", aspect: "square" }])).toBe(
-			"wide",
-		);
-		expect(rowShape("wide", "wide", [photo("wide"), { aspect: "auto" }])).toBe(
-			"wide",
-		);
+	it("says every photo has the shape when all the shown ones do", () => {
+		const line = "Every photo in this row uses this shape.";
+		expect(rowLine("wide", [slot("wide"), slot("wide")])).toBe(line);
+		expect(
+			rowLine("wide", [
+				slot("wide"),
+				slot("square", ""),
+				slot("auto", "javascript:alert(1)"),
+			]),
+		).toBe(line);
 	});
 
-	it("turns square when the new photo or any other one isn't landscape", () => {
-		expect(rowShape("auto", "square", [])).toBe("square");
-		expect(rowShape("square", "wide", [photo("wide")])).toBe("square");
-		expect(rowShape("wide", "wide", [photo("square")])).toBe("square");
-		expect(rowShape("wide", "square", [photo("auto")])).toBe("square");
-	});
-
-	it("keeps Original while the uploaded slot and every other photo have it", () => {
-		expect(rowShape("wide", "auto", [])).toBe("auto");
-		expect(rowShape("wide", "auto", [photo("auto"), { aspect: "auto" }])).toBe(
-			"auto",
+	it("says what choosing a shape does when a shown photo has another one", () => {
+		expect(rowLine("square", [slot("square"), slot("wide")])).toBe(
+			"Choosing a shape sets it on every photo in this row.",
 		);
-		expect(rowShape("square", "auto", [photo("auto")])).toBe("auto");
-		expect(rowShape("wide", "auto", [photo("wide")])).toBe("wide");
-		expect(rowShape("wide", "wide", [photo("auto")])).toBe("square");
 	});
 });
 
@@ -164,6 +230,21 @@ describe("uploadNotice", () => {
 		);
 		expect(uploadNotice("wide", "square", true)).toBe(
 			"Set to Square so the photos in this row line up.",
+		);
+	});
+});
+
+describe("matchNotice", () => {
+	it("names the row's shape", () => {
+		expect(matchNotice("wide", false)).toBe("Set to Wide to match this row.");
+		expect(matchNotice("auto", false)).toBe(
+			"Set to Original to match this row.",
+		);
+	});
+
+	it("doesn't claim a match when the row's photos have different shapes", () => {
+		expect(matchNotice("square", true)).toBe(
+			"Set to Square because the photos in this row have different shapes.",
 		);
 	});
 });

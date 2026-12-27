@@ -372,8 +372,9 @@ test("a manual booking emails the customer once, and only with an email", async 
 	expect(emails.map((e) => e.subject)).toEqual([
 		"Booking confirmed: Haircut at Salon",
 	]);
-	expect(emails[0]?.html).toContain(
-		"Sunday 1 March 2099 at 10:00 (Europe/Vilnius)",
+	// newer ICU versions put a comma after the weekday
+	expect(emails[0]?.html).toMatch(
+		/Sunday,? 1 March 2099 at 10:00 \(Europe\/Vilnius\)/,
 	);
 	expect(emails[0]?.html).not.toContain("/account/bookings/");
 	expect(await sentTo(`${ownerId}@test.dev`)).toEqual([]);

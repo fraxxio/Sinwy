@@ -130,11 +130,12 @@ const PhotosRowCtx = createContext<{
 	isOriginal: boolean;
 	phoneLayout: "row" | "stack";
 }>({ isOriginal: false, phoneLayout: "stack" });
-const PHOTO_ROW_FLEX = "flex gap-(--gap)";
+/** An Original row: every photo whole and as tall as the others, at `--photo-height` or less if the row is too narrow. */
+const PHOTO_ROW_FLEX = "flex gap-(--gap) *:min-w-0";
 const PHOTO_HEIGHTS = {
-	compact: "h-48",
-	regular: "h-64",
-	tall: "h-80",
+	compact: "[--photo-height:--spacing(48)]",
+	regular: "[--photo-height:--spacing(64)]",
+	tall: "[--photo-height:--spacing(80)]",
 } as const;
 
 const HEADINGS = {
@@ -280,25 +281,44 @@ export const BLOCK_RENDERS: {
 		if (!safe)
 			return puck.isEditing ? (
 				<EmptyImage
-					className={isOriginal ? "aspect-square" : ASPECTS[aspect]}
+					className={
+						isOriginal
+							? cn(
+									"aspect-square w-(--photo-height) max-w-full",
+									phoneLayout === "stack" && "max-sm:w-full",
+								)
+							: ASPECTS[aspect]
+					}
 				/>
 			) : null;
+		const photo = {
+			...sizedImage(id, safe, puck.metadata),
+			src: safe,
+			loading: "lazy",
+			decoding: "async",
+		} as const;
+		if (!isOriginal)
+			return (
+				<img
+					{...photo}
+					alt={alt}
+					className={cn("w-full rounded-xl object-cover", ASPECTS[aspect])}
+				/>
+			);
 		return (
-			<img
-				{...sizedImage(id, safe, puck.metadata)}
-				src={safe}
-				alt={alt}
-				loading="lazy"
-				decoding="async"
-				className={cn(
-					isOriginal
-						? cn(
-								"h-full w-auto rounded-xl object-cover",
-								phoneLayout === "stack" && "max-sm:w-full max-sm:h-auto",
-							)
-						: cn("w-full rounded-xl object-cover", ASPECTS[aspect]),
-				)}
-			/>
+			<div>
+				{/* Takes no space, but makes the div as wide as the photo is at the row's height. */}
+				<img
+					{...photo}
+					alt=""
+					aria-hidden
+					className={cn(
+						"-mb-(--photo-height) invisible h-(--photo-height) w-auto",
+						phoneLayout === "stack" && "max-sm:hidden",
+					)}
+				/>
+				<img {...photo} alt={alt} className="w-0 min-w-full rounded-xl" />
+			</div>
 		);
 	},
 
@@ -333,7 +353,7 @@ export const BLOCK_RENDERS: {
 									PHOTO_ROW_FLEX,
 									PHOTO_HEIGHTS[height],
 									PHOTO_GAPS[gap],
-									phoneLayout === "stack" && "max-sm:flex-col max-sm:h-auto",
+									phoneLayout === "stack" && "max-sm:flex-col",
 								)
 							: cn(
 									PHOTO_ROW,

@@ -54,16 +54,6 @@ const box = async (locator: Locator) => {
 	return found;
 };
 
-/** Whether the bar shows the action's name as text, not only as its icon's tooltip. */
-const labelShown = async (bar: Locator, action: string) =>
-	(
-		await box(
-			bar
-				.getByRole("button", { name: action, exact: true })
-				.getByText(action, { exact: true }),
-		)
-	).width > 1;
-
 /** Whether an element shows its whole text, untruncated. */
 const whole = (locator: Locator) =>
 	locator.evaluate((el) => el.scrollWidth <= el.clientWidth);
@@ -148,7 +138,7 @@ test.describe("on Professional", () => {
 				.last()
 				.click();
 		await expect(hint).toHaveText(
-			`Add puts a block at the end of the page.${orDrag}`,
+			`Add puts a block at the end of “Section · Find us”, or at the end of the page if it can't go there.${orDrag}`,
 		);
 
 		await editor.select("intro");
@@ -173,7 +163,7 @@ test.describe("on Professional", () => {
 		await page.keyboard.press("Escape");
 		await expect(editor.selected).toBeHidden();
 		await expect(hint).toHaveText(
-			`Add puts a block at the end of the page.${orDrag}`,
+			`Add puts a block at the end of “Section · Find us”, or at the end of the page if it can't go there.${orDrag}`,
 		);
 		await expect(editor.canvas.getByText("Find us")).not.toBeInViewport();
 		await add("Booking");
@@ -399,9 +389,8 @@ test.describe("deleting", () => {
 		const before = await pages.saved(pageId);
 
 		await editor.select("salon");
-		await editor.canvas
-			.getByRole("button", { name: "Delete", exact: true })
-			.click();
+		await editor.barMenu.click();
+		await editor.barAction("Delete").click();
 		await expect(editor.block("salon")).toHaveCount(0);
 		await expectSalonToast(editor);
 		await expect.poll(() => savedIds(pages, pageId)).toEqual(["find"]);
@@ -735,7 +724,7 @@ test.describe("clicking", () => {
 		await expand();
 		await pick(layer("Photos"), "Photos");
 		await expand();
-		await pick(layer("Photo").last(), "Photo");
+		await pick(layer("Photo").last(), "Photo 2");
 		await expect(editor.button("Undo")).toBeDisabled();
 	});
 
@@ -748,7 +737,7 @@ test.describe("clicking", () => {
 		const announced = await editor.recordAnnouncements();
 
 		await editor.canvas.getByText("Add a photo", { exact: true }).click();
-		await expect(editor.selected).toHaveText("Photo");
+		await expect(editor.selected).toHaveText("Photo 2");
 		await expect(
 			editor.settings.getByRole("button", { name: "Upload photo" }),
 		).toBeVisible();
@@ -774,7 +763,7 @@ test.describe("action bar", () => {
 			});
 
 		await editor.select("gallery-2");
-		await expect(editor.selected).toHaveText("Photo");
+		await expect(editor.selected).toHaveText("Photo 2");
 		await expect(editor.breadcrumb).toHaveText("Photos › Photo 2");
 		await expect(parentCrumb("Photos")).toHaveAttribute(
 			"title",
@@ -795,45 +784,58 @@ test.describe("action bar", () => {
 		);
 		await editor.select("intro");
 		await expect(editor.breadcrumb).toHaveText("Section · Welcome in");
-		for (const action of ["Duplicate", "Delete"])
-			await expect.poll(() => labelShown(editor.actionBar, action)).toBe(true);
 		await expect(
 			editor.actionBar.getByRole("button", { name: /^Select the whole/ }),
 		).toHaveCount(0);
+		await editor.barMenu.click();
+		for (const action of ["Duplicate", "Delete"])
+			await expect(editor.barAction(action)).toBeVisible();
 
 		await expect(editor.status).toHaveText("Saved");
 		expect((await pages.detail(pageId)).latestVersion.version).toBe(version);
 	});
 
-	test("the bar sits inside the selected Section's top-right corner and covers nothing of the Section above, on every view", async ({
+	test("the bar sits inside a tall Section's top-right corner and covers nothing of the Section above, also for a short Section, on every view", async ({
 		pages,
 		editor,
 	}) => {
-		const pageId = await pages.create(twoSections());
+		const lines = Array.from({ length: 4 }, (_, n) =>
+			heading(`tall-${n}`, `Line ${n}`),
+		);
+		const pageId = await pages.create([
+			section("first", [heading("first-title", "First part")]),
+			section("tall", lines),
+			section("short", [heading("short-title", "Short part")]),
+		]);
 		await editor.open(pageId);
+		const bar = () => box(editor.actionBar);
+		const block = (id: string) => box(editor.block(id));
 
-		await editor.select("second");
-		await expect(editor.selected).toHaveText("Section");
 		for (const view of ["Desktop", "Tablet", "Phone"]) {
 			await editor.button(view).click();
+			await editor.select("tall");
 			await expect
 				.poll(
 					async () =>
-						inCorner(
-							await box(editor.actionBar),
-							await box(editor.block("second")),
-						) &&
-						!overlaps(
-							await box(editor.actionBar),
-							await box(editor.block("first")),
-						),
-					{ message: view },
+						inCorner(await bar(), await block("tall")) &&
+						!overlaps(await bar(), await block("first")),
+					{ message: `tall, ${view}` },
+				)
+				.toBe(true);
+			await editor.select("short");
+			await expect(editor.breadcrumb).toHaveText("Section · Short part");
+			await expect
+				.poll(
+					async () =>
+						overlaps(await bar(), await block("short")) &&
+						!overlaps(await bar(), await block("tall")),
+					{ message: `short, ${view}` },
 				)
 				.toBe(true);
 		}
 	});
 
-	test("a half-width photo holds the bar in its corner with the whole parent crumb and icon-only actions, and a click on the crumb selects no block under it", async ({
+	test("a half-width photo holds the bar in its corner with the whole parent crumb and photo actions, and its Photos block holds the bar above the photos", async ({
 		pages,
 		editor,
 	}) => {
@@ -854,31 +856,66 @@ test.describe("action bar", () => {
 			name: "Select the whole Photos block",
 		});
 		expect(await whole(parentCrumb.getByText("Photos"))).toBe(true);
-		for (const action of ["Duplicate", "Delete"])
-			expect(await labelShown(editor.actionBar, action)).toBe(false);
+		await editor.barMenu.click();
+		for (const action of ["Duplicate photo", "Delete photo"])
+			await expect(editor.barAction(action)).toBeVisible();
+		await editor.barMenu.click();
+		await expect(editor.barAction("Delete photo")).toBeHidden();
 
 		await parentCrumb.click();
 		await expect(editor.breadcrumb).toHaveText("Section › Photos");
 		await expect
-			.poll(async () =>
-				inCorner(
-					await box(editor.actionBar),
-					await box(editor.block("gallery-photos")),
-				),
-			)
+			.poll(async () => {
+				const bar = await box(editor.actionBar);
+				return (
+					bar.y + bar.height <= (await box(editor.block("gallery-photos"))).y
+				);
+			})
 			.toBe(true);
-		expect(
-			overlaps(
-				await box(editor.actionBar),
-				await box(editor.block("gallery-2")),
-			),
-		).toBe(true);
 		await editor.actionBar
 			.getByRole("button", { name: "Select the whole Section block" })
 			.click();
 		await expect(editor.selected).toHaveText("Section");
 		await expect(editor.breadcrumb).toHaveText("Section");
 		await expect(editor.button("Undo")).toBeDisabled();
+	});
+
+	test("the open menu keeps the shortcuts from the block, and Escape closes only the menu", async ({
+		page,
+		pages,
+		editor,
+	}) => {
+		const pageId = await pages.create(twoSections());
+		await editor.open(pageId);
+		await editor.block("first-title").click();
+		await expect(editor.breadcrumb).toHaveText(/› Heading$/);
+
+		await editor.barMenu.click();
+		await expect(editor.barAction("Delete")).toBeVisible();
+		for (const key of [
+			"Delete",
+			"Backspace",
+			"ArrowDown",
+			"ArrowUp",
+			"Alt+ArrowDown",
+			"Alt+ArrowUp",
+		]) {
+			await page.keyboard.press(key);
+			await expect(editor.barAction("Delete"), key).toBeVisible();
+			await expect(editor.selected, key).toHaveText("Heading");
+		}
+		await expect(editor.block("first-title")).toBeVisible();
+		await expect(editor.button("Undo")).toBeDisabled();
+
+		await page.keyboard.press("Escape");
+		await expect(editor.barAction("Delete")).toBeHidden();
+		await expect(editor.selected).toHaveText("Heading");
+		await expect(editor.breadcrumb).toHaveText(/› Heading$/);
+
+		await page.keyboard.press("Escape");
+		await expect(editor.selected).toHaveText("Section");
+		await page.keyboard.press("Escape");
+		await expect(editor.actionBar).toHaveCount(0);
 	});
 
 	test("a photo narrower than the bar keeps the bar above it", async ({
@@ -1216,7 +1253,7 @@ test.describe("move buttons", () => {
 		const right = editor.button("Move photo right");
 
 		await editor.block("photo-b").click();
-		await expect(editor.selected).toHaveText("Photo");
+		await expect(editor.selected).toHaveText("Photo 2");
 		await expect(left).toBeEnabled();
 		expect(await whole(right)).toBe(true);
 		await right.click();
@@ -1244,7 +1281,7 @@ test.describe("move buttons", () => {
 		await narrow.click({
 			position: { x: 8, y: (await box(narrow)).height - 8 },
 		});
-		await expect(editor.selected).toHaveText("Photo");
+		await expect(editor.selected).toHaveText("Photo 3");
 		await expect(right).toBeDisabled();
 		await expect(left).toBeEnabled();
 
@@ -1282,10 +1319,10 @@ test.describe("move buttons", () => {
 		await expect(editor.button("Move down in section")).toBeDisabled();
 
 		await editor.block("photo-a").click();
-		await expect(editor.selected).toHaveText("Photo");
+		await expect(editor.selected).toHaveText("Photo 1");
 		await page.keyboard.press("Alt+ArrowRight");
 		await expect(editor.button("Move photo left")).toBeEnabled();
-		await expect(editor.selected).toHaveText("Photo");
+		await expect(editor.selected).toHaveText("Photo 2");
 		await editor.save();
 		expect(page.url()).toBe(url);
 		const [salon, hours] = await pages.saved(pageId);
@@ -1523,7 +1560,7 @@ test.describe("publishing", () => {
 		await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
 		await rows.nth(1).getByRole("button", { name: "Show" }).click();
 		await expect(dialog).toBeHidden();
-		await expect(editor.selected).toHaveText("Photo");
+		await expect(editor.selected).toHaveText("Photo 1");
 		await expect(editor.block("photo-1")).toBeInViewport();
 		await expect(editor.pageState).toHaveText("Draft, not public");
 
@@ -1605,9 +1642,9 @@ test.describe("publishing", () => {
 test.describe("photos", () => {
 	test.use({ seed: "photos" });
 
-	const emptyPhoto = (id: string): Block => ({
+	const emptyPhoto = (id: string, alt = ""): Block => ({
 		type: "Image",
-		props: { id, src: "", alt: "", aspect: "square" },
+		props: { id, src: "", alt, aspect: "square" },
 	});
 
 	/** A JPEG drawn in the browser, so no binary fixture has to live in the repo. */
@@ -1635,7 +1672,7 @@ test.describe("photos", () => {
 		return Buffer.from(base64, "base64");
 	};
 
-	test("a photo from the device fills an Image with a fitting shape in one undo step, the Photos row keeps one shape and says so under Shape, and a text file is refused", async ({
+	test("a photo from the device fills an Image with a fitting shape in one undo step, a second photo takes the row's shape without changing the first, and a text file is refused", async ({
 		page,
 		pages,
 		editor,
@@ -1662,15 +1699,18 @@ test.describe("photos", () => {
 		const wideNotice = editor.settings.getByText(
 			"Set to Wide for your landscape photo. The other photos in this row match.",
 		);
-		const lineUpNotice = editor.settings.getByText(
-			"Set to Square so the photos in this row line up.",
+		const matchNotice = editor.settings.getByText(
+			"Set to Wide to match this row.",
+		);
+		const cropLine = editor.settings.getByText(
+			"Wide hides the top and bottom of this photo. Choose Original to show all of it.",
 		);
 		const rowLine = editor.settings.getByText(
 			"Every photo in this row uses this shape.",
 		);
 
 		await editor.block("photo-1").click();
-		await expect(editor.selected).toHaveText("Photo");
+		await expect(editor.selected).toHaveText("Photo 1");
 		await expect(
 			editor.settings.getByText("Describe the photo for people"),
 		).toBeHidden();
@@ -1705,6 +1745,8 @@ test.describe("photos", () => {
 		);
 		await expect(photo).toHaveAttribute("src", stored);
 
+		const secondPhoto = editor.block("photo-2").locator("img");
+		const firstBefore = await photo.boundingBox();
 		await editor.block("photo-2").click();
 		await expect(shape).toContainText("Wide");
 		await expect(rowLine).toBeVisible();
@@ -1714,31 +1756,39 @@ test.describe("photos", () => {
 			mimeType: "image/jpeg",
 			buffer: await jpeg(page, 900, 1200),
 		});
-		await expect(editor.block("photo-2").locator("img")).toHaveAttribute(
-			"src",
-			stored,
-		);
-		await expect(shape).toContainText("Square");
-		await expect(lineUpNotice).toBeVisible();
+		await expect(secondPhoto).toHaveAttribute("src", stored);
+		await expect(shape).toContainText("Wide");
+		await expect(matchNotice).toBeVisible();
+		await expect(cropLine).toBeVisible();
 		await expect(rowLine).toBeVisible();
+		await expect(photo).toHaveClass(/aspect-video/);
+		expect(await photo.boundingBox()).toEqual(firstBefore);
+
+		await editor.button("Undo").click();
+		await expect(secondPhoto).toHaveCount(0);
+		await expect(photo).toHaveAttribute("src", stored);
+		await expect(photo).toHaveClass(/aspect-video/);
+		await editor.button("Redo").click();
+		await expect(secondPhoto).toHaveAttribute("src", stored);
+		await expect(matchNotice).toBeVisible();
 
 		// Puck records history 250 ms after a change; a pick sooner joins the upload's undo step
 		await page.waitForTimeout(300);
 		await shape.click();
 		await page.getByRole("option", { name: "Original", exact: true }).click();
 		await expect(shape).toContainText("Original");
-		await expect(lineUpNotice).toBeHidden();
+		await expect(matchNotice).toBeHidden();
 		await editor.button("Undo").click();
-		await expect(shape).toContainText("Square");
-		await expect(lineUpNotice).toBeHidden();
+		await expect(shape).toContainText("Wide");
+		await expect(matchNotice).toBeHidden();
 
 		await editor.save();
 		const [photos] = await pages.saved(pageId);
 		const [first, second] = (photos?.props["items"] ?? []) as Block[];
 		expect(first?.props["src"]).toMatch(stored);
 		expect(second?.props["src"]).toMatch(stored);
-		expect(first?.props["aspect"]).toBe("square");
-		expect(second?.props["aspect"]).toBe("square");
+		expect(first?.props["aspect"]).toBe("wide");
+		expect(second?.props["aspect"]).toBe("wide");
 		expect(JSON.stringify(photos)).not.toMatch(/blob:|data:/);
 	});
 
@@ -1770,7 +1820,7 @@ test.describe("photos", () => {
 		const rowLine = editor.settings.getByText(
 			"Every photo in this row uses this shape.",
 		);
-		const img = (id: string) => editor.block(id).locator("img");
+		const img = (id: string) => editor.block(id).locator("img:visible");
 		const chooseShape = async (option: string) => {
 			await shape.click();
 			await page.getByRole("option", { name: option, exact: true }).click();
@@ -1847,7 +1897,7 @@ test.describe("photos", () => {
 		org,
 	}) => {
 		const pageId = await pages.create([
-			section("gallery", [emptyPhoto("photo-1")]),
+			section("gallery", [emptyPhoto("photo-1", "Our salon")]),
 		]);
 		await editor.open(pageId);
 		const release = await holdUploads(page);
@@ -1960,7 +2010,168 @@ test.describe("photos", () => {
 	test.describe("crop", () => {
 		test.use({ seed: "photoCrops" });
 
-		test("the photo preview dims what the Shape crops and the line under Shape names it, after any upload notice and not while uploading", async ({
+		test("an upload into a row whose photos have different shapes becomes Square, leaves them as they are and says why", async ({
+			page,
+			pages,
+			editor,
+		}) => {
+			const filled = (id: string, aspect: string): Block => ({
+				type: "Image",
+				props: { id, src: "/logo512.png", alt: "", aspect },
+			});
+			const pageId = await pages.create([
+				section("gallery", [
+					{
+						type: "Photos",
+						props: {
+							id: "photos",
+							gap: "medium",
+							phoneLayout: "stack",
+							items: [
+								filled("photo-1", "wide"),
+								filled("photo-2", "square"),
+								{
+									type: "Image",
+									props: { id: "photo-3", src: "", alt: "", aspect: "wide" },
+								},
+							],
+						},
+					},
+				]),
+			]);
+			await editor.open(pageId);
+			const line = (text: string) => editor.settings.getByText(text);
+			const everyPhoto = line("Every photo in this row uses this shape.");
+
+			await editor.block("photo-3").click();
+			await editor.settings.getByLabel("Upload photo").setInputFiles({
+				name: "salon.jpg",
+				mimeType: "image/jpeg",
+				buffer: await jpeg(page, 1600, 900),
+			});
+			await expect(
+				line(
+					"Set to Square because the photos in this row have different shapes.",
+				),
+			).toBeVisible();
+			await expect(
+				line("Choosing a shape sets it on every photo in this row."),
+			).toBeVisible();
+			await expect(everyPhoto).toBeHidden();
+
+			await editor.save();
+			const aspects = async () => {
+				const [gallery] = await pages.saved(pageId);
+				const [photos] = (gallery?.props["items"] ?? []) as Block[];
+				return ((photos?.props["items"] ?? []) as Block[]).map(
+					(photo) => photo.props["aspect"],
+				);
+			};
+			expect(await aspects()).toEqual(["wide", "square", "square"]);
+
+			await editor.settings.getByRole("combobox", { name: "Shape" }).click();
+			await page.getByRole("option", { name: "Wide", exact: true }).click();
+			await expect(everyPhoto).toBeVisible();
+			await editor.save();
+			expect(await aspects()).toEqual(["wide", "wide", "wide"]);
+		});
+
+		test("an Original row shows every photo whole and equally tall at the chosen Height, and smaller when the row is full, in the editor and on the live page", async ({
+			page,
+			pages,
+			editor,
+			org,
+		}) => {
+			const pageId = await pages.create([
+				section("gallery", [
+					{
+						type: "Photos",
+						props: {
+							id: "photos",
+							gap: "medium",
+							phoneLayout: "row",
+							height: "regular",
+							items: [emptyPhoto("photo-1"), emptyPhoto("photo-2")],
+						},
+					},
+				]),
+			]);
+			await editor.open(pageId);
+			const upload = async (id: string, width: number, height: number) => {
+				await editor.block(id).click();
+				await editor.settings.getByLabel("Upload photo").setInputFiles({
+					name: "salon.jpg",
+					mimeType: "image/jpeg",
+					buffer: await jpeg(page, width, height),
+				});
+				await expect(editor.block(id).locator("img:visible")).toHaveAttribute(
+					"src",
+					/\/api\/files\/pages\//,
+				);
+			};
+			/** The layout sizes of `photos`, which the canvas's zoom doesn't change. */
+			const sizes = (photos: Locator) =>
+				photos.evaluateAll((images) =>
+					(images as HTMLImageElement[]).map((image) => ({
+						height: image.offsetHeight,
+						ratio: image.offsetWidth / image.offsetHeight,
+					})),
+				);
+			const expectWhole = async (
+				photos: Locator,
+				height: (px: number) => boolean,
+			) => {
+				await expect
+					.poll(async () => {
+						const [first, second, ...rest] = await sizes(photos);
+						return (
+							first !== undefined &&
+							second !== undefined &&
+							rest.length === 0 &&
+							height(first.height) &&
+							Math.abs(first.height - second.height) <= 1 &&
+							Math.abs(first.ratio - 16 / 9) < 0.05 &&
+							Math.abs(second.ratio - 3 / 4) < 0.05
+						);
+					})
+					.toBe(true);
+			};
+			const onCanvas = editor.block("photos").locator("img:visible");
+
+			await upload("photo-1", 1600, 900);
+			await upload("photo-2", 1200, 1600);
+			await editor.settings.getByRole("combobox", { name: "Shape" }).click();
+			await page.getByRole("option", { name: "Original", exact: true }).click();
+			await expectWhole(onCanvas, (px) => px === 256);
+
+			await editor.breadcrumb.getByRole("button").first().click();
+			for (const [name, px] of [
+				["Compact", 192],
+				["Tall", 320],
+			] as const) {
+				await editor.settings.getByText(name, { exact: true }).click();
+				await expectWhole(onCanvas, (height) => height === px);
+			}
+			await editor.button("Phone").click();
+			await expectWhole(onCanvas, (height) => height > 0 && height < 192);
+
+			await editor.save();
+			const { slug } = await pages.publish(pageId);
+			await page.goto(`/${org.slug}/${slug}`);
+			const live = page.getByRole("main").locator("img:visible");
+			await expectWhole(live, (height) => height === 320);
+			await page.setViewportSize({ width: 375, height: 800 });
+			await expectWhole(live, (height) => height > 0 && height < 192);
+			expect(
+				await page.evaluate(
+					() =>
+						document.documentElement.scrollWidth <=
+						document.documentElement.clientWidth,
+				),
+			).toBe(true);
+		});
+
+		test("the photo preview dims what the Shape crops and the line under Shape names it, together with any upload notice and not while uploading", async ({
 			page,
 			pages,
 			editor,
@@ -2040,7 +2251,7 @@ test.describe("photos", () => {
 			await expect(shape).toContainText("Wide");
 			await expect(wideNotice).toBeVisible();
 			await expect(frame).toHaveAttribute("data-crop", "top and bottom");
-			await expect(topAndBottom).toBeHidden();
+			await expect(topAndBottom).toBeVisible();
 			await chooseShape("Square");
 			await expect(wideNotice).toBeHidden();
 			await expect(sides).toBeVisible();
@@ -2070,7 +2281,7 @@ test.describe("photos", () => {
 			await expect(addPhoto).toHaveCount(2);
 
 			await addPhoto.nth(1).click();
-			await expect(editor.selected).toHaveText("Photo");
+			await expect(editor.selected).toHaveText("Photo 2");
 			await expect(
 				editor.settings.getByRole("button", { name: "Upload photo" }),
 			).toBeVisible();
@@ -2098,8 +2309,8 @@ test.describe("photos", () => {
 			);
 			const addFrom = async (name: string, file: string) => {
 				const chooser = page.waitForEvent("filechooser");
-				await list.getByRole("button", { name }).click();
-				await expect(editor.selected).toHaveText("Photo");
+				await list.getByRole("button", { name: `Add ${name}` }).click();
+				await expect(editor.selected).toHaveText(name);
 				await (await chooser).setFiles({
 					name: file,
 					mimeType: "image/jpeg",
@@ -2122,7 +2333,7 @@ test.describe("photos", () => {
 			await expect(list.locator('[aria-current="true"]')).toHaveCount(0);
 
 			const release = await holdUploads(page);
-			await addFrom("Add Photo 1", "a.jpg");
+			await addFrom("Photo 1", "a.jpg");
 			await expect(
 				list.getByText(
 					"Click a photo on the page, or pick one below, to add or change it.",
@@ -2137,7 +2348,7 @@ test.describe("photos", () => {
 				list.getByRole("button", { name: "Add Photo 1" }),
 			).toHaveCount(0);
 
-			await addFrom("Add Photo 2", "b.jpg");
+			await addFrom("Photo 2", "b.jpg");
 			await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");
 			await expect(rows.nth(0)).not.toHaveAttribute("aria-current");
 			await expect(rows).toHaveText([
@@ -2158,7 +2369,7 @@ test.describe("photos", () => {
 			await expect(canvasPhoto).toHaveCount(2);
 			for (const photo of [0, 1])
 				await expect(canvasPhoto.nth(photo)).toHaveAttribute("src", stored);
-			await expect(editor.selected).toHaveText("Photo");
+			await expect(editor.selected).toHaveText("Photo 2");
 
 			await editor.save();
 			const [salon] = await pages.saved(pageId);
@@ -2230,7 +2441,7 @@ test.describe("photos", () => {
 			const cancelled = page.waitForEvent("filechooser");
 			await addAnother.click();
 			await cancelled;
-			await expect(editor.selected).toHaveText("Photo");
+			await expect(editor.selected).toHaveText("Photo 3");
 			await expect(emptySlot).toHaveCount(1);
 			await editor.button("Select parent block").click();
 			await expect(rows).toHaveText([
@@ -2245,7 +2456,7 @@ test.describe("photos", () => {
 
 			const chooser = page.waitForEvent("filechooser");
 			await addAnother.click();
-			await expect(editor.selected).toHaveText("Photo");
+			await expect(editor.selected).toHaveText("Photo 3");
 			await (await chooser).setFiles({
 				name: "salon.jpg",
 				mimeType: "image/jpeg",
@@ -2286,7 +2497,7 @@ test.describe("photos", () => {
 					(await savedPhotos(pages, pageId)).map((photo) => photo.props.id);
 
 				await editor.select("photo-2");
-				await expect(editor.selected).toHaveText("Photo");
+				await expect(editor.selected).toHaveText("Photo 2");
 				await expect(rows).toHaveText([
 					/^Photo 1\s*Change/,
 					/^Photo 2\s*Editing/,
@@ -2296,7 +2507,7 @@ test.describe("photos", () => {
 				await list.getByRole("button", { name: "Remove Photo 1" }).click();
 				await expect(editor.deleteToast).toContainText("Deleted Photo 1");
 				await expect.poll(ids).toEqual(["photo-2", "photo-3"]);
-				await expect(editor.selected).toHaveText("Photo");
+				await expect(editor.selected).toHaveText("Photo 1");
 				await expect(rows).toHaveText([
 					/^Photo 1\s*Editing/,
 					/^Photo 2\s*Change/,

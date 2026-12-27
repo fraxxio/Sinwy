@@ -226,6 +226,31 @@ describe("PageDocumentView", () => {
 		expect(row).toContain("[--gap:0px]");
 	});
 
+	test("reads each photo in an Original row once to a screen reader", () => {
+		const html = render(
+			doc([
+				block("Photos", {
+					rowShape: "auto",
+					height: "tall",
+					items: [
+						block("Image", {
+							src: "https://cdn.example/1.jpg",
+							alt: "Our chairs",
+						}),
+					],
+				}),
+			]),
+		);
+		const images = html.match(/<img [^>]*>/g) ?? [];
+
+		expect(html).toContain("[--photo-height:--spacing(80)]");
+		expect(images).toHaveLength(2);
+		expect(images[0]).toContain('aria-hidden="true"');
+		expect(images[0]).toContain('alt=""');
+		expect(images[1]).toContain('alt="Our chairs"');
+		expect(images[1]).not.toContain("aria-hidden");
+	});
+
 	test("offers an uploaded photo's sizes for where it renders, and a plain src for one without sizes", () => {
 		const folder = "https://app.example/api/files/pages/org-1/upload-1";
 		const html = render(

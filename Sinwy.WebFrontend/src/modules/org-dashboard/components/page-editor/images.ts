@@ -43,23 +43,6 @@ export const shapeFor = (width: number, height: number): ImageShape => {
 	return "square";
 };
 
-/**
- * A Photos row keeps one shape: Original while the uploaded slot and every other photo have it, since it never crops;
- * otherwise Wide while every photo in it is landscape, else Square. Empty slots don't count towards landscape.
- */
-export const rowShape = (
-	uploaded: ImageShape,
-	current: unknown,
-	others: readonly { src?: unknown; aspect?: unknown }[],
-): ImageShape => {
-	if (current === "auto" && others.every((other) => other.aspect === "auto"))
-		return "auto";
-	return uploaded === "wide" &&
-		others.every((other) => !other.src || other.aspect === "wide")
-		? "wide"
-		: "square";
-};
-
 const SHAPE_NAMES: Record<ImageShape, string> = {
 	wide: "Wide",
 	square: "Square",
@@ -72,7 +55,7 @@ const PHOTO_KINDS: Record<ImageShape, string> = {
 	auto: "portrait",
 };
 
-/** What the line under Shape says after an upload set `aspect` on a photo whose own shape is `photo`. */
+/** What the line under Shape says after an upload set `aspect` on a photo outside a row or the first one in it. */
 export const uploadNotice = (
 	photo: ImageShape,
 	aspect: ImageShape,
@@ -83,6 +66,12 @@ export const uploadNotice = (
 	const set = `Set to ${SHAPE_NAMES[aspect]} for your ${PHOTO_KINDS[photo]} photo.`;
 	return inRow ? `${set} The other photos in this row match.` : set;
 };
+
+/** What the line under Shape says when an uploaded photo got its Shape from the photos already in its row. */
+export const matchNotice = (aspect: ImageShape, isMixed: boolean) =>
+	isMixed
+		? `Set to ${SHAPE_NAMES[aspect]} because the photos in this row have different shapes.`
+		: `Set to ${SHAPE_NAMES[aspect]} to match this row.`;
 
 export type Crop = { hides: "top and bottom" | "sides"; fraction: number };
 
@@ -129,6 +118,53 @@ export const newPhotoShape = (
 		photos.every((photo) => photo["aspect"] === shared)
 		? (shared as ImageShape)
 		: "square";
+};
+
+/** The address the canvas shows for a photo; null when it shows the slot as empty. */
+const shownSrc = (src: unknown) =>
+	typeof src === "string" ? imageSrc(src) : null;
+
+/**
+ * The first photo in a row sets its shape: Original if every slot has it, since it never crops; otherwise Wide for a
+ * landscape photo, else Square.
+ */
+export const rowShape = (
+	uploaded: ImageShape,
+	slots: readonly Record<string, unknown>[],
+): ImageShape => {
+	if (slots.every((slot) => slot["aspect"] === "auto")) return "auto";
+	return uploaded === "wide" ? "wide" : "square";
+};
+
+/** What the line under a photo's Shape says about its row: whether every photo the row shows has this `shape`. */
+export const rowLine = (
+	shape: unknown,
+	slots: readonly Record<string, unknown>[],
+) =>
+	slots.every(
+		(slot) => slot["aspect"] === shape || shownSrc(slot["src"]) === null,
+	)
+		? "Every photo in this row uses this shape."
+		: "Choosing a shape sets it on every photo in this row.";
+
+/**
+ * The shape an upload into a Photos row gets: that of the other photos in it, which keep theirs, or a new one for the
+ * row. `isMixed` says those photos have different shapes.
+ */
+export const uploadShape = (
+	uploaded: ImageShape,
+	slots: readonly Record<string, unknown>[],
+	blockId: string,
+): { aspect: ImageShape; isFirst: boolean; isMixed: boolean } => {
+	const placed = slots.filter(
+		(slot) => slot["id"] !== blockId && shownSrc(slot["src"]) !== null,
+	);
+	const isFirst = placed.length === 0;
+	return {
+		aspect: isFirst ? rowShape(uploaded, slots) : newPhotoShape(placed),
+		isFirst,
+		isMixed: placed.some((slot) => slot["aspect"] !== placed[0]?.["aspect"]),
+	};
 };
 
 export type ShrunkImage = { blob: Blob; width: number; height: number };
@@ -189,13 +225,10 @@ export type PhotoSlot = { id: string; number: number; src: string | null };
 export function photoSlots(photos: BlockNode): PhotoSlot[] {
 	const items = photos.props["items"];
 	return (Array.isArray(items) ? (items as BlockNode[]) : []).map(
-		(item, index) => {
-			const src = item.props["src"];
-			return {
-				id: item.props.id,
-				number: index + 1,
-				src: typeof src === "string" ? imageSrc(src) : null,
-			};
-		},
+		(item, index) => ({
+			id: item.props.id,
+			number: index + 1,
+			src: shownSrc(item.props["src"]),
+		}),
 	);
 }

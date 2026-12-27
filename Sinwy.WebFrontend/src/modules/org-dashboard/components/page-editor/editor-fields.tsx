@@ -27,7 +27,7 @@ import {
 	SelectValue,
 } from "#/shared/components/ui/select";
 import { cn } from "#/shared/lib/utils";
-import { cropHint, cropOf } from "./images";
+import { cropHint, cropOf, rowLine } from "./images";
 import type { NamedPage } from "./links";
 import { photosRowOf } from "./photo-row";
 import { usePhotoSize } from "./photo-sizes";
@@ -206,8 +206,6 @@ function SelectInput({
 	);
 }
 
-const ROW_LINE = "Every photo in this row uses this shape.";
-
 const noNotices = () => () => {};
 
 /** A photo's Shape; in a Photos row it sets every photo in the row as one undo step. */
@@ -217,9 +215,16 @@ function ShapeField({ onChange, ...props }: SelectProps) {
 	const blockId = usePuck(
 		(s) => s.selectedItem?.props.id as string | undefined,
 	);
-	const inRow = usePuck((s) =>
-		blockId ? photosRowOf(s, blockId) !== null : false,
-	);
+	const aboutRow = usePuck((s) => {
+		const row = blockId ? photosRowOf(s, blockId) : null;
+		return (
+			row &&
+			rowLine(
+				props.value,
+				row.photos.map((photo) => photo.props),
+			)
+		);
+	});
 	const src = usePuck((s) => s.selectedItem?.props["src"]);
 	const notices = use(ShapeNoticesContext);
 	const notice = useSyncExternalStore(notices?.subscribe ?? noNotices, () =>
@@ -230,7 +235,7 @@ function ShapeField({ onChange, ...props }: SelectProps) {
 	const size = usePhotoSize(src);
 	const hint =
 		size && cropHint(props.value, cropOf(size.width, size.height, props.value));
-	const lines = [uploaded || hint, inRow && ROW_LINE].filter(
+	const lines = [uploaded, hint, aboutRow].filter(
 		(line) => typeof line === "string",
 	);
 
