@@ -24,7 +24,7 @@ function StorefrontLayout() {
 	return (
 		<div className="flex min-h-svh flex-col" {...attrs}>
 			<StorefrontHeader slug={slug} />
-			<main className="page-wrap flex-1 py-10">
+			<main className="page-wrap w-full flex-1 py-10">
 				<Outlet />
 			</main>
 			<StorefrontFooter />
