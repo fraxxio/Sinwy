@@ -1820,7 +1820,7 @@ test.describe("photos", () => {
 		const rowLine = editor.settings.getByText(
 			"Every photo in this row uses this shape.",
 		);
-		const img = (id: string) => editor.block(id).locator("img");
+		const img = (id: string) => editor.block(id).locator("img:visible");
 		const chooseShape = async (option: string) => {
 			await shape.click();
 			await page.getByRole("option", { name: option, exact: true }).click();
@@ -2074,6 +2074,101 @@ test.describe("photos", () => {
 			await expect(everyPhoto).toBeVisible();
 			await editor.save();
 			expect(await aspects()).toEqual(["wide", "wide", "wide"]);
+		});
+
+		test("an Original row shows every photo whole and equally tall at the chosen Height, and smaller when the row is full, in the editor and on the live page", async ({
+			page,
+			pages,
+			editor,
+			org,
+		}) => {
+			const pageId = await pages.create([
+				section("gallery", [
+					{
+						type: "Photos",
+						props: {
+							id: "photos",
+							gap: "medium",
+							phoneLayout: "row",
+							height: "regular",
+							items: [emptyPhoto("photo-1"), emptyPhoto("photo-2")],
+						},
+					},
+				]),
+			]);
+			await editor.open(pageId);
+			const upload = async (id: string, width: number, height: number) => {
+				await editor.block(id).click();
+				await editor.settings.getByLabel("Upload photo").setInputFiles({
+					name: "salon.jpg",
+					mimeType: "image/jpeg",
+					buffer: await jpeg(page, width, height),
+				});
+				await expect(editor.block(id).locator("img:visible")).toHaveAttribute(
+					"src",
+					/\/api\/files\/pages\//,
+				);
+			};
+			/** The layout sizes of `photos`, which the canvas's zoom doesn't change. */
+			const sizes = (photos: Locator) =>
+				photos.evaluateAll((images) =>
+					(images as HTMLImageElement[]).map((image) => ({
+						height: image.offsetHeight,
+						ratio: image.offsetWidth / image.offsetHeight,
+					})),
+				);
+			const expectWhole = async (
+				photos: Locator,
+				height: (px: number) => boolean,
+			) => {
+				await expect
+					.poll(async () => {
+						const [first, second, ...rest] = await sizes(photos);
+						return (
+							first !== undefined &&
+							second !== undefined &&
+							rest.length === 0 &&
+							height(first.height) &&
+							Math.abs(first.height - second.height) <= 1 &&
+							Math.abs(first.ratio - 16 / 9) < 0.05 &&
+							Math.abs(second.ratio - 3 / 4) < 0.05
+						);
+					})
+					.toBe(true);
+			};
+			const onCanvas = editor.block("photos").locator("img:visible");
+
+			await upload("photo-1", 1600, 900);
+			await upload("photo-2", 1200, 1600);
+			await editor.settings.getByRole("combobox", { name: "Shape" }).click();
+			await page.getByRole("option", { name: "Original", exact: true }).click();
+			await expectWhole(onCanvas, (px) => px === 256);
+
+			await editor.breadcrumb.getByRole("button").first().click();
+			for (const [name, px] of [
+				["Compact", 192],
+				["Tall", 320],
+			] as const) {
+				await editor.settings.getByText(name, { exact: true }).click();
+				await expectWhole(onCanvas, (height) => height === px);
+			}
+			await editor.button("Phone").click();
+			await expectWhole(onCanvas, (height) => height > 0 && height < 192);
+
+			await editor.save();
+			const { slug } = await pages.publish(pageId);
+			await page.goto(`/${org.slug}/${slug}`);
+			const live = page.getByRole("main").locator("img:visible");
+			await expectWhole(live, (height) => height === 320);
+			await page.setViewportSize({ width: 375, height: 800 });
+			await expectWhole(live, (height) => height > 0 && height < 192);
+			expect(
+				await page.evaluate(
+					() =>
+						document.documentElement.scrollWidth <=
+						document.documentElement.clientWidth,
+				),
+			).toBe(true);
 		});
 
 		test("the photo preview dims what the Shape crops and the line under Shape names it, together with any upload notice and not while uploading", async ({

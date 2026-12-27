@@ -214,6 +214,8 @@ Rules: [bookings-mvp-plan.md](bookings-mvp-plan.md) Decisions; lifecycle in
     │   │   (Square if they have different Shapes; the lines under Shape say so)
     │   ├─ after an upload, lines under Shape say what was set and what is cropped
     │   ├─ hand-picked Shape → set on every photo in the row
+    │   ├─ Original → every photo whole and equally tall, at the block's Height
+    │   │   (Compact, Regular, Tall) or smaller when the row is full
     │   └─ settings preview dims what the Shape crops; a large crop suggests Original
     ├─ Move buttons in the panel name what moves and follow the preview
     │   (Move photo left/right, or up/down when the Phone preview stacks the row;

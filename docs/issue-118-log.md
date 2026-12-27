@@ -69,8 +69,31 @@ Finished phases of the [issue #118 plan](issue-118-plan.md).
 - Run 1 (16:9 and 3:4): chairs, then reception, which Wide cropped. Chose Original, saw the chairs photo cut on the canvas, tried Height (no effect) and Square, went back to Original and published expecting a sliced chair. The published page showed both photos whole.
 - Run 2 (all three): the same up to Original and Height, then replaced the reception photo with the 4:3 washbasins and published that pair in Original.
 - Hard crop of a portrait in a Wide row: both agents were surprised by it, but the dimmed preview and the crop sentence told them what was hidden and what to do. Both had to scroll to find the sentence.
-- New finding, not fixed: an Original row is cropped on the canvas and not on the published page. Measured with Height at Regular: the row is 512px tall on the canvas (1280px viewport) and 256px published at 1280, 1440 and 1920px. Cause and state are under "Open finding" in the plan.
+- New finding, not fixed: an Original row is cropped on the canvas and not on the published page. Measured with Height at Regular: the row is 512px tall on the canvas (1280px viewport) and 256px published at 1280, 1440 and 1920px. Fixed in phase 3.
 - Smaller remarks: "Change" next to a photo in the list only opens its settings, while "Add" opens the file window (run 2); replacing a photo keeps the old description without a reminder (run 2); the first click on photo 2 after typing a description didn't select it (run 1, not reproduced); "Select parent block" meant nothing to the run 1 agent; an Original pair leaves empty space on the right of the published page (both).
 - Differs from plan: the agents also got the page's address, a logged-in browser and rules for driving it, because the task sentence alone gives them no way in. The question about surprises asked them to compare the published page with the photo files.
 - Not checked: `bun run verify` wasn't run, because only docs changed; a published page at phone width; Original on the canvas in Tablet view.
 - Environment: on this NixOS machine the backend needed `LD_LIBRARY_PATH=/run/current-system/sw/share/nix-ld/lib` to load `sharp` from an agent's shell.
+
+## Phase 3: An Original row shows every photo whole
+
+**Goal:** Choosing Original shows every photo in the row whole and equally tall, the same in the editor and on the published page, and Height works in both.
+
+**Files:**
+- `Sinwy.WebFrontend/src/shared/components/page-builder/blocks.tsx`: `PHOTO_ROW_FLEX`, `PHOTO_HEIGHTS`, the `Image` and `Photos` renderers
+- `Sinwy.WebFrontend/src/shared/tests/page-document-view.test.ts`, `Sinwy.WebFrontend/e2e/editor.e2e.ts`
+- `docs/user-flow-map.md` §13
+
+**Done when:**
+- Rows of two to four photos, at every Height, show each photo whole and equally tall on desktop, tablet and phone, in the editor and on the published page, and nothing runs off the page.
+- `bun run verify` and `bun run test:editor` pass.
+
+### Log (2026-12-27, `fix(web): show every photo in an Original row whole, in the editor and on the live page`)
+- Cause in the editor: Puck's `._DropZone { height: 100% }` is outside any CSS layer, so it beat the row's `h-48`/`h-64`/`h-80` class. A row with an upright photo lost 31 to 36% of each photo, and Height did nothing. From `6d0611e` (#120), which was never checked in a browser.
+- Also wrong on the published page: photos in a full row didn't shrink. Two 16:9 photos at Tall needed 1154px in a 960px row, and four at Regular 1868px. On a phone set to Side by side they were cropped by up to 51% and ran off the screen.
+- Shipped: the row passes its height as `--photo-height`. Each photo gets a hidden copy at that height, which gives its div the right width without knowing the photo's ratio, so flexbox shrinks all the photos by the same factor. The copy has the same `src` and `srcset`, an empty `alt` and `aria-hidden`.
+- Checked in the running app: 9 rows (2 to 4 photos, all Heights) × both phone layouts × desktop, tablet and phone, in the editor and published. All whole, side-by-side photos equally tall to within 1px, none running off the page. Empty slots line up too. The new e2e test fails on the old code.
+- Tests: `verify` exit 0. `test:editor` passed 54 of 55 while `verify` ran beside it; the other test lost its connection (`ECONNRESET`) on an API call and then passed 4 of 4 repeats.
+- Not checked: browsers other than Chromium.
+- Found, not fixed: a Photos block saved before Height existed shows no Height option selected, though it renders at Regular.
+- For tests: an Original photo is two `<img>` elements, so locate it with `img:visible`.
