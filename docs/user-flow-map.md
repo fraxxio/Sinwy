@@ -211,6 +211,7 @@ Rules: [bookings-mvp-plan.md](bookings-mvp-plan.md) Decisions; lifecycle in
     │   ├─ first upload → sets the row's Shape (Original stays Original;
     │   │   else Wide for a landscape photo, otherwise Square)
     │   ├─ later upload → takes the Shape of the photos already in the row, which stay as they are
+    │   │   (Square if they have different Shapes; the lines under Shape say so)
     │   ├─ after an upload, lines under Shape say what was set and what is cropped
     │   ├─ hand-picked Shape → set on every photo in the row
     │   └─ settings preview dims what the Shape crops; a large crop suggests Original

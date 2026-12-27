@@ -67,9 +67,11 @@ export const uploadNotice = (
 	return inRow ? `${set} The other photos in this row match.` : set;
 };
 
-/** What the line under Shape says when an uploaded photo took the Shape of the photos already in its row. */
-export const matchNotice = (aspect: ImageShape) =>
-	`Set to ${SHAPE_NAMES[aspect]} to match this row.`;
+/** What the line under Shape says when an uploaded photo got its Shape from the photos already in its row. */
+export const matchNotice = (aspect: ImageShape, isMixed: boolean) =>
+	isMixed
+		? `Set to ${SHAPE_NAMES[aspect]} because the photos in this row have different shapes.`
+		: `Set to ${SHAPE_NAMES[aspect]} to match this row.`;
 
 export type Crop = { hides: "top and bottom" | "sides"; fraction: number };
 
@@ -134,18 +136,35 @@ export const rowShape = (
 	return uploaded === "wide" ? "wide" : "square";
 };
 
-/** The shape an upload into a Photos row gets: that of the other photos in it, which keep theirs, or a new one for the row. */
+/** What the line under a photo's Shape says about its row: whether every photo the row shows has this `shape`. */
+export const rowLine = (
+	shape: unknown,
+	slots: readonly Record<string, unknown>[],
+) =>
+	slots.every(
+		(slot) => slot["aspect"] === shape || shownSrc(slot["src"]) === null,
+	)
+		? "Every photo in this row uses this shape."
+		: "Choosing a shape sets it on every photo in this row.";
+
+/**
+ * The shape an upload into a Photos row gets: that of the other photos in it, which keep theirs, or a new one for the
+ * row. `isMixed` says those photos have different shapes.
+ */
 export const uploadShape = (
 	uploaded: ImageShape,
 	slots: readonly Record<string, unknown>[],
 	blockId: string,
-): { aspect: ImageShape; isFirst: boolean } => {
+): { aspect: ImageShape; isFirst: boolean; isMixed: boolean } => {
 	const placed = slots.filter(
 		(slot) => slot["id"] !== blockId && shownSrc(slot["src"]) !== null,
 	);
-	return placed.length > 0
-		? { aspect: newPhotoShape(placed), isFirst: false }
-		: { aspect: rowShape(uploaded, slots), isFirst: true };
+	const isFirst = placed.length === 0;
+	return {
+		aspect: isFirst ? rowShape(uploaded, slots) : newPhotoShape(placed),
+		isFirst,
+		isMixed: placed.some((slot) => slot["aspect"] !== placed[0]?.["aspect"]),
+	};
 };
 
 export type ShrunkImage = { blob: Blob; width: number; height: number };

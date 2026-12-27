@@ -1972,6 +1972,72 @@ test.describe("photos", () => {
 	test.describe("crop", () => {
 		test.use({ seed: "photoCrops" });
 
+		test("an upload into a row whose photos have different shapes becomes Square, leaves them as they are and says why", async ({
+			page,
+			pages,
+			editor,
+		}) => {
+			const filled = (id: string, aspect: string): Block => ({
+				type: "Image",
+				props: { id, src: "/logo512.png", alt: "", aspect },
+			});
+			const pageId = await pages.create([
+				section("gallery", [
+					{
+						type: "Photos",
+						props: {
+							id: "photos",
+							gap: "medium",
+							phoneLayout: "stack",
+							items: [
+								filled("photo-1", "wide"),
+								filled("photo-2", "square"),
+								{
+									type: "Image",
+									props: { id: "photo-3", src: "", alt: "", aspect: "wide" },
+								},
+							],
+						},
+					},
+				]),
+			]);
+			await editor.open(pageId);
+			const line = (text: string) => editor.settings.getByText(text);
+			const everyPhoto = line("Every photo in this row uses this shape.");
+
+			await editor.block("photo-3").click();
+			await editor.settings.getByLabel("Upload photo").setInputFiles({
+				name: "salon.jpg",
+				mimeType: "image/jpeg",
+				buffer: await jpeg(page, 1600, 900),
+			});
+			await expect(
+				line(
+					"Set to Square because the photos in this row have different shapes.",
+				),
+			).toBeVisible();
+			await expect(
+				line("Choosing a shape sets it on every photo in this row."),
+			).toBeVisible();
+			await expect(everyPhoto).toBeHidden();
+
+			await editor.save();
+			const aspects = async () => {
+				const [gallery] = await pages.saved(pageId);
+				const [photos] = (gallery?.props["items"] ?? []) as Block[];
+				return ((photos?.props["items"] ?? []) as Block[]).map(
+					(photo) => photo.props["aspect"],
+				);
+			};
+			expect(await aspects()).toEqual(["wide", "square", "square"]);
+
+			await editor.settings.getByRole("combobox", { name: "Shape" }).click();
+			await page.getByRole("option", { name: "Wide", exact: true }).click();
+			await expect(everyPhoto).toBeVisible();
+			await editor.save();
+			expect(await aspects()).toEqual(["wide", "wide", "wide"]);
+		});
+
 		test("the photo preview dims what the Shape crops and the line under Shape names it, together with any upload notice and not while uploading", async ({
 			page,
 			pages,

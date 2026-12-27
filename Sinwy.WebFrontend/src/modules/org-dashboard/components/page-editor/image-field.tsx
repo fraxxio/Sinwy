@@ -52,7 +52,7 @@ export function useWriteImage() {
 			notices?.set(blockId, { src, aspect, line });
 		const row = photosRowOf(puck, blockId);
 		if (row) {
-			const { aspect, isFirst } = uploadShape(
+			const { aspect, isFirst, isMixed } = uploadShape(
 				shape,
 				row.photos.map((p) => p.props),
 				blockId,
@@ -64,7 +64,7 @@ export function useWriteImage() {
 			} else {
 				notices?.clear([blockId]);
 				if (item.props["aspect"] !== aspect || shape !== aspect)
-					note(aspect, matchNotice(aspect));
+					note(aspect, matchNotice(aspect, isMixed));
 			}
 			row.replace(
 				row.photos.map((p) => {
